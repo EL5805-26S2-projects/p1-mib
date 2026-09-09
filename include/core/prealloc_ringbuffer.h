@@ -1,0 +1,275 @@
+/**
+ * @file prealloc_ringbuffer.h
+ * @brief Preallocated circular FIFO buffer without dynamic runtime
+ *        allocations.
+ * @version v0.3.0
+ *
+ * Copyright (C) 2023-2026  Pablo Alvarado
+ * EL5805 Procesamiento Digital de Señales
+ * Escuela de Ingeniería Electrónica
+ * Tecnológico de Costa Rica
+ *
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ *
+ * 3. Neither the name of the authors nor the names of its contributors
+ *    may be used to endorse or promote products derived from this
+ *    software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#ifndef PREALLOC_RINGBUFFER_H
+#define PREALLOC_RINGBUFFER_H
+
+#include <cstddef>
+#include <vector>
+
+namespace dsp {
+
+/**
+ * @class prealloc_ringbuffer
+ * @brief Fixed-capacity circular FIFO that never allocates after
+ *        construction.
+ *
+ * @details
+ * A ring buffer (also called a circular buffer or circular queue) is a
+ * data structure that uses a fixed-size array as if it were connected
+ * end-to-end.  Two indices — @c start_ (head, oldest element) and
+ * @c end_ (tail, next write position) — advance modulo the capacity.
+ *
+ * @par Memory model
+ * All storage is allocated exactly once during construction or via
+ * @c allocate().  Subsequent push/pop operations never call @c new or
+ * @c delete, making this class safe to use inside real-time audio
+ * callback threads where dynamic allocation is forbidden.
+ *
+ * @par Ownership semantics
+ * The buffer owns all element objects for its entire lifetime.
+ * @c push_back() does NOT insert a new element — it advances the write
+ * index to the next pre-existing slot and returns a reference to it so
+ * the caller can populate it in-place.  This avoids copy/move
+ * construction entirely.
+ *
+ * @par Overwrite policy
+ * If @c push_back() is called on a full buffer, the oldest element
+ * (front) is silently overwritten.  This is the expected behaviour for
+ * audio streaming ring buffers where a producer that outruns the
+ * consumer must discard stale data rather than block.
+ *
+ * @par Thread safety
+ * This class is NOT thread-safe on its own.  For the Single-Producer
+ * Single-Consumer (SPSC) use case in @c audio_file_reader, thread
+ * safety is achieved through per-element atomic status flags defined in
+ * @c audio_file_reader::file_block, NOT through this class.
+ *
+ * @tparam T  Element type.  Must be default-constructible.
+ */
+template <typename T>
+class prealloc_ringbuffer {
+ public:
+  using value_type = T;
+  using size_type = typename std::vector<T>::size_type;
+
+  // -------------------------------------------------------------------
+  // Construction
+  // -------------------------------------------------------------------
+
+  /**
+   * @brief Default constructor producing an empty, zero-capacity buffer.
+   *
+   * Call @c allocate() before use.
+   */
+  prealloc_ringbuffer() : data_(), start_(0), end_(0), size_(0) {}
+
+  /**
+   * @brief Constructs a buffer with @p capacity pre-constructed elements.
+   *
+   * @param capacity      Maximum number of elements the buffer can hold.
+   * @param initial_value Value used to initialise every pre-allocated slot.
+   */
+  prealloc_ringbuffer(size_type capacity, const value_type& initial_value)
+      : data_(capacity, initial_value), start_(0), end_(0), size_(0) {}
+
+  // -------------------------------------------------------------------
+  // Allocation (non-real-time path only)
+  // -------------------------------------------------------------------
+
+  /**
+   * @brief Re-initialises the buffer with a new capacity and fill value.
+   *
+   * @warning This function performs heap allocation.  Never call it
+   *          from a real-time audio callback thread.
+   *
+   * @param capacity      New maximum element count.
+   * @param initial_value Fill value for every slot.
+   */
+  void allocate(size_type capacity, const value_type& initial_value) {
+    data_.assign(capacity, initial_value);
+    start_ = 0;
+    end_ = 0;
+    size_ = 0;
+  }
+
+  // -------------------------------------------------------------------
+  // Mutation (real-time safe)
+  // -------------------------------------------------------------------
+
+  /**
+   * @brief Removes the oldest element from the front of the buffer.
+   *
+   * No-op if the buffer is empty.  The removed element's storage is
+   * retained in the pre-allocated array and will be reused by a
+   * future @c push_back().
+   */
+  void pop_front() noexcept {
+    if (size_ > 0) {
+      start_ = (start_ + 1) % data_.size();
+      --size_;
+    }
+  }
+
+  /**
+   * @brief Advances the write index to claim the next available slot.
+   *
+   * Does NOT insert a value.  After calling @c push_back() the caller
+   * must populate the slot via @c back() before the buffer is read.
+   *
+   * If the buffer is full, the oldest element is silently overwritten
+   * (@c pop_front() is called internally).
+   *
+   * @par Typical usage
+   * @code
+   *   ring.push_back();
+   *   ring.back().field = value;   // populate in place
+   * @endcode
+   */
+  void push_back() noexcept {
+    // Guard against a default-constructed (zero-capacity) buffer, where
+    // the modulo below would divide by zero.
+    if (data_.empty()) {
+      return;
+    }
+    end_ = (end_ + 1) % data_.size();
+    if (size_ == data_.size()) {
+      // Buffer is full: the write index has lapped the read index.
+      // Advance the head so the oldest element is discarded.
+      //
+      // Note this deliberately does NOT call pop_front(): that would
+      // decrement size_, but the slot just vacated is immediately
+      // reoccupied by this very push, so the element count must stay
+      // at capacity.  Using pop_front() here made the buffer shrink by
+      // one on every overwrite, silently losing capacity over time.
+      start_ = (start_ + 1) % data_.size();
+    } else {
+      ++size_;
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // Element access (real-time safe)
+  // -------------------------------------------------------------------
+
+  /** @brief Returns a reference to the oldest (front) element. */
+  [[nodiscard]] value_type& front() noexcept {
+    return data_[start_];
+  }
+
+  /** @brief Returns a const reference to the oldest (front) element. */
+  [[nodiscard]] const value_type& front() const noexcept {
+    return data_[start_];
+  }
+
+  /**
+   * @brief Returns a reference to the most recently pushed (back) slot.
+   *
+   * When @c end_ == 0 the last written slot wraps to @c data_.back().
+   */
+  [[nodiscard]] value_type& back() noexcept {
+    return (end_ == 0) ? data_.back() : data_[end_ - 1];
+  }
+
+  /** @brief Returns a const reference to the most recently pushed slot. */
+  [[nodiscard]] const value_type& back() const noexcept {
+    return (end_ == 0) ? data_.back() : data_[end_ - 1];
+  }
+
+  /**
+   * @brief Random access by logical index (0 = oldest, size()-1 = newest).
+   *
+   * @param idx  Logical index in [0, size()).  Behaviour is undefined
+   *             if @p idx >= size().
+   */
+  [[nodiscard]] value_type& operator[](std::size_t idx) noexcept {
+    return data_[(start_ + idx) % data_.size()];
+  }
+
+  /** @brief Const overload of random access. */
+  [[nodiscard]] const value_type& operator[](std::size_t idx) const noexcept {
+    return data_[(start_ + idx) % data_.size()];
+  }
+
+  // -------------------------------------------------------------------
+  // Capacity queries (real-time safe)
+  // -------------------------------------------------------------------
+
+  /** @brief Returns the number of valid elements currently in the buffer. */
+  [[nodiscard]] size_type size() const noexcept {
+    return size_;
+  }
+
+  /** @brief Returns the maximum number of elements the buffer can hold. */
+  [[nodiscard]] size_type capacity() const noexcept {
+    return data_.size();
+  }
+
+  /** @brief Returns true if no elements are currently stored. */
+  [[nodiscard]] bool empty() const noexcept {
+    return size_ == 0;
+  }
+
+  /**
+   * @brief Returns true if the buffer has reached its maximum capacity.
+   *
+   * @note A default-constructed (zero-capacity) buffer reports both
+   *       @c empty() and @c full() as true.  That is the intended
+   *       degenerate answer: a producer guarding its writes with
+   *       @c if (!full()) will correctly refuse to push into a buffer
+   *       that has no storage.
+   */
+  [[nodiscard]] bool full() const noexcept {
+    return size_ == data_.size();
+  }
+
+ private:
+  std::vector<T> data_;  ///< Pre-allocated backing storage
+  std::size_t start_;    ///< Index of the oldest element (head)
+  std::size_t end_;      ///< Index of the next write slot (tail)
+  std::size_t size_;     ///< Number of valid elements currently held
+};
+
+}  // namespace dsp
+
+#endif  // PREALLOC_RINGBUFFER_H

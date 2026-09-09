@@ -1,0 +1,8 @@
+Checks: >
+  -*,
+  readability-*,
+  modernize-*,
+  performance-*,
+  -readability-uppercase-literal-suffix
+WarningsAsErrors: ""
+HeaderFilterRegex: "include/dsp/.*"

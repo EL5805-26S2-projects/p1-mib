@@ -1,0 +1,116 @@
+/**
+ * @file delay_line.h
+ * @brief Time-delay and reverberation stage interface.
+ * @version v0.5.0
+ *
+ * Copyright (C) 2023-2026  Pablo Alvarado
+ * EL5805 Procesamiento Digital de Señales
+ * Escuela de Ingeniería Electrónica
+ * Tecnológico de Costa Rica
+ *
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ *
+ * 3. Neither the name of the authors nor the names of its contributors
+ *    may be used to endorse or promote products derived from this
+ *    software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#ifndef DELAY_LINE_H
+#define DELAY_LINE_H
+
+#include <atomic>
+#include <vector>
+
+#include "core/audio_processor.h"
+
+namespace dsp {
+
+/// Maximum supported delay in milliseconds.
+static constexpr float DELAY_MAX_MS = 2000.0f;
+
+/// Minimum delay in milliseconds.
+static constexpr float DELAY_MIN_MS = 1.0f;
+
+/// Maximum feedback coefficient.
+static constexpr float DELAY_ALPHA_MAX = 0.99f;
+
+/// Minimum feedback coefficient.
+static constexpr float DELAY_ALPHA_MIN = 0.0f;
+
+/**
+ * @class delay_line
+ * @brief Time-delay audio processor skeleton.
+ */
+template <SampleConcept SampleType>
+class delay_line final : public audio_processor<SampleType> {
+ public:
+  delay_line();
+  ~delay_line() override = default;
+
+  void process(std::span<const SampleType> in,
+               std::span<SampleType> out) override;
+  void reset() override;
+
+  /**
+   * @brief Sets the delay length in milliseconds. Thread-safe.
+   */
+  void set_delay_ms(float delay_ms);
+
+  /**
+   * @brief Sets the feedback gain. Thread-safe.
+   */
+  void set_alpha(float alpha);
+
+  /**
+   * @brief Enables or disables the delay effect.  Thread-safe.
+   *
+   * @param enabled  @c true to apply delay; @c false for passthrough.
+   */
+  void set_enabled(bool enabled) noexcept {
+    enabled_.store(enabled, std::memory_order_relaxed);
+  }
+
+  /** @brief Returns whether the delay stage is currently active. */
+  [[nodiscard]] bool is_enabled() const noexcept {
+    return enabled_.load(std::memory_order_relaxed);
+  }
+
+ protected:
+  /// Configures internal buffers using base stream geometry.
+  void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
+
+ private:
+  // TODO: Define buffer structures and tracking indices.
+  std::atomic<float> delay_ms_{250.0f};
+  std::atomic<float> alpha_{0.5f};
+  std::atomic<bool> enabled_{false};
+};
+
+}  // namespace dsp
+
+#endif  // DELAY_LINE_H

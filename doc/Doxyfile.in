@@ -1,0 +1,83 @@
+# Doxyfile.in — EL5805 PDS Audio Laboratory
+# Processed by meson configure_file(); do not edit the generated Doxyfile.
+# Edit this template instead and re-run: meson setup build
+
+# ---------------------------------------------------------------------------
+# Project identity
+# ---------------------------------------------------------------------------
+PROJECT_NAME           = "@PROJECT_NAME@"
+PROJECT_NUMBER         = "@PROJECT_VERSION@"
+PROJECT_BRIEF          = "EL5805 Real-Time Audio DSP Platform"
+
+# ---------------------------------------------------------------------------
+# Input
+# ---------------------------------------------------------------------------
+INPUT                  = @INPUT_DIR@
+RECURSIVE              = YES
+FILE_PATTERNS          = *.h *.hpp *.cpp *.tpp
+EXCLUDE_PATTERNS       = */moc_* */ui_*
+STRIP_FROM_PATH        = @STRIP_FROM_PATH@
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+OUTPUT_DIRECTORY       = @OUTPUT_DIR@
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HTML_OUTPUT            = html
+CREATE_SUBDIRS         = NO
+
+# ---------------------------------------------------------------------------
+# Extraction — document everything, including private members and
+# undocumented entities, so students can navigate the full codebase.
+# ---------------------------------------------------------------------------
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+HIDE_UNDOC_MEMBERS     = NO
+HIDE_UNDOC_CLASSES     = NO
+
+# ---------------------------------------------------------------------------
+# Preprocessing — needed to expand HAVE_JACK / HAVE_PIPEWIRE / HAVE_ALSA
+# so all three backends appear in the docs regardless of build config.
+# ---------------------------------------------------------------------------
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = HAVE_JACK \
+                         HAVE_PIPEWIRE \
+                         HAVE_ALSA
+
+# ---------------------------------------------------------------------------
+# Graphs (requires graphviz/dot)
+# ---------------------------------------------------------------------------
+HAVE_DOT               = YES
+DOT_NUM_THREADS        = 4
+CALL_GRAPH             = YES
+CALLER_GRAPH           = YES
+CLASS_DIAGRAMS         = YES
+COLLABORATION_GRAPH    = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+TEMPLATE_RELATIONS     = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+
+# ---------------------------------------------------------------------------
+# Source browsing
+# ---------------------------------------------------------------------------
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+STRIP_CODE_COMMENTS    = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+# ---------------------------------------------------------------------------
+# Warnings
+# ---------------------------------------------------------------------------
+QUIET                  = NO
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_IF_DOC_ERROR      = YES
+WARN_LOGFILE           = @OUTPUT_DIR@/doxygen_warnings.log
