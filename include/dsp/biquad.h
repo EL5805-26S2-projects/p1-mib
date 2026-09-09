@@ -1,0 +1,169 @@
+/**
+ * @file biquad.h
+ * @brief Digital biquadratic filter section (vtable-free value type).
+ * @version v0.4.0
+ *
+ * Copyright (C) 2023-2026  Pablo Alvarado
+ * EL5805 Procesamiento Digital de Señales
+ * Escuela de Ingeniería Electrónica
+ * Tecnológico de Costa Rica
+ *
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ *
+ * 3. Neither the name of the authors nor the names of its contributors
+ *    may be used to endorse or promote products derived from this
+ *    software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#ifndef BIQUAD_H
+#define BIQUAD_H
+
+#include <initializer_list>
+#include <span>
+#include <vector>
+
+#include "core/audio_types.h"
+
+namespace dsp {
+
+/**
+ * @class biquad
+ * @brief Second-order IIR filter section.
+ *
+ * @details
+ * A biquad (biquadratic) filter implements the transfer function:
+ *
+ * @verbatim
+ *          b0 + b1*z^-1 + b2*z^-2
+ *  H(z) = -------------------------
+ *           a0 + a1*z^-1 + a2*z^-2
+ * @endverbatim
+ *
+ * The denominator coefficient @c a0 is always 1.0 in a normalised SOS
+ * matrix (as produced by scipy.signal.butter, etc.) and is therefore
+ * not stored.  @c set_coefficients() asserts this assumption in debug
+ * builds.
+ *
+ * This class intentionally does not inherit from @c audio_processor
+ * to avoid virtual dispatch overhead in high-throughput inner loops.
+ * The internal realization structure (e.g., Direct Form I, II, or
+ * Transposed) and state storage strategy are design choices left to
+ * the implementation.
+ *
+ * @par Default coefficients
+ * The default coefficient set (b0=1, all others=0) implements a unity-
+ * gain passthrough, so an unconfigured biquad is safe to use in a
+ * pipeline.
+ *
+ * @tparam SampleType  @c float or @c q15_t (enforced by SampleConcept).
+ */
+template <SampleConcept SampleType>
+class biquad {
+ public:
+  biquad();
+  ~biquad() = default;
+
+  /**
+   * @brief Configures stream parameters prior to processing.
+   *
+   * Must be invoked from the non-real-time control thread before
+   * processing begins or whenever stream geometry changes. Calls
+   * @c reset() internally.
+   *
+   * @param sample_rate    System sampling frequency in Hertz.
+   * @param max_block_size Maximum period frame count per callback.
+   */
+  void prepare(std::size_t sample_rate, std::size_t max_block_size);
+
+  /**
+   * @brief Filters one audio block in real time.
+   *
+   * @param in  Read-only input sample span.
+   * @param out Writable output sample span.
+   *
+   * @pre @c in.size() == @c out.size()
+   * @pre @c prepare() has been called at least once.
+   * @note Hard real-time constraints apply: wait-free, allocation-free,
+   *       and non-blocking execution.
+   */
+  void process(std::span<const SampleType> in, std::span<SampleType> out);
+
+  /**
+   * @brief Clears filter delay registers without altering coefficients.
+   *
+   * Safe to invoke from the control thread when the audio stream is
+   * interrupted or restarted.
+   */
+  void reset();
+
+  /**
+   * @brief Directly assigns the five filter coefficients (canonical SSOT).
+   *
+   * @param b0 Numerator coefficient for z^0.
+   * @param b1 Numerator coefficient for z^-1.
+   * @param b2 Numerator coefficient for z^-2.
+   * @param a1 Denominator feedback coefficient for z^-1.
+   * @param a2 Denominator feedback coefficient for z^-2.
+   */
+  void set_coefficients(SampleType b0, SampleType b1, SampleType b2,
+                        SampleType a1, SampleType a2);
+
+  /**
+   * @brief Loads coefficients from a contiguous view over an SOS row.
+   *
+   * Validates that the input view contains at least 6 elements, enforces
+   * a0 == 1.0 (or Q15_MAX for q15_t), and forwards to the direct setter.
+   *
+   * @param coeffs Contiguous view over at least 6 coefficients.
+   */
+  void set_coefficients(std::span<const SampleType> coeffs);
+
+  /**
+   * @brief Braced-init overload forwarding to the span interface.
+   *
+   * @param coeffs Initializer list containing at least 6 elements.
+   */
+  void set_coefficients(std::initializer_list<SampleType> coeffs);
+
+ private:
+  // Numerator (feed-forward) coefficients.
+  SampleType b0_{static_cast<SampleType>(1)};
+  SampleType b1_{static_cast<SampleType>(0)};
+  SampleType b2_{static_cast<SampleType>(0)};
+
+  // Denominator (feedback) coefficients.
+  // Note: a0 is normalised to 1 and is not stored.
+  SampleType a1_{static_cast<SampleType>(0)};
+  SampleType a2_{static_cast<SampleType>(0)};
+
+  std::size_t sample_rate_{48000};
+};
+
+}  // namespace dsp
+
+#endif  // BIQUAD_H

@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>800</width>
+    <height>600</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>PDS Audio Laboratory</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="mainLayout">
+    <item>
+     <widget class="QGroupBox" name="sourceGroupBox">
+      <property name="title">
+       <string>Audio Source</string>
+      </property>
+      <layout class="QHBoxLayout" name="sourceLayout">
+       <item>
+        <widget class="QRadioButton" name="micRadio">
+         <property name="text">
+          <string>Microphone</string>
+         </property>
+         <property name="checked">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QRadioButton" name="fileRadio">
+         <property name="text">
+          <string>Audio File</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLineEdit" name="filePathEdit">
+         <property name="readOnly">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="openFileButton">
+         <property name="text">
+          <string>Browse...</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="eqGroupBox">
+      <property name="title">
+       <string>Graphic Equalizer</string>
+      </property>
+      <layout class="QVBoxLayout" name="eqLayout">
+       <item>
+        <widget class="QCheckBox" name="eqBypassCheckBox">
+         <property name="text">
+          <string>Enable Equalizer</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="slidersLayout">
+         <item>
+          <layout class="QVBoxLayout" name="b1Layout">
+           <item>
+            <widget class="QSlider" name="band1Slider">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="minimum">
+              <number>-20</number>
+             </property>
+             <property name="maximum">
+              <number>20</number>
+             </property>
+             <property name="value">
+              <number>0</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="b1Label">
+             <property name="text">
+              <string>100Hz</string>
+             </property>
+             <property name="alignment">
+              <set>Qt::AlignCenter</set>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <layout class="QVBoxLayout" name="b2Layout">
+           <item>
+            <widget class="QSlider" name="band2Slider">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="minimum">
+              <number>-20</number>
+             </property>
+             <property name="maximum">
+              <number>20</number>
+             </property>
+             <property name="value">
+              <number>0</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="b2Label">
+             <property name="text">
+              <string>500Hz</string>
+             </property>
+             <property name="alignment">
+              <set>Qt::AlignCenter</set>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <layout class="QVBoxLayout" name="b3Layout">
+           <item>
+            <widget class="QSlider" name="band3Slider">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="minimum">
+              <number>-20</number>
+             </property>
+             <property name="maximum">
+              <number>20</number>
+             </property>
+             <property name="value">
+              <number>0</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="b3Label">
+             <property name="text">
+              <string>2kHz</string>
+             </property>
+             <property name="alignment">
+              <set>Qt::AlignCenter</set>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <layout class="QVBoxLayout" name="b4Layout">
+           <item>
+            <widget class="QSlider" name="band4Slider">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="minimum">
+              <number>-20</number>
+             </property>
+             <property name="maximum">
+              <number>20</number>
+             </property>
+             <property name="value">
+              <number>0</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="b4Label">
+             <property name="text">
+              <string>8kHz</string>
+             </property>
+             <property name="alignment">
+              <set>Qt::AlignCenter</set>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </item>
+     <item>
+     <widget class="QGroupBox" name="volumeGroupBox">
+      <property name="title">
+       <string>Volume</string>
+      </property>
+      <layout class="QHBoxLayout" name="volumeLayout">
+       <item>
+        <widget class="QCheckBox" name="volumeCheckBox">
+         <property name="text">
+          <string>Enable Volume</string>
+         </property>
+         <property name="checked">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="volumeTitleLabel">
+         <property name="text">
+          <string>Gain (dB):</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QSlider" name="volumeSlider">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="minimum">
+          <number>-60</number>
+         </property>
+         <property name="maximum">
+          <number>12</number>
+         </property>
+         <property name="value">
+          <number>0</number>
+         </property>
+         <property name="tickPosition">
+          <enum>QSlider::TicksBelow</enum>
+         </property>
+         <property name="tickInterval">
+          <number>12</number>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="volumeValueLabel">
+         <property name="minimumWidth">
+          <number>60</number>
+         </property>
+         <property name="text">
+          <string>0.0 dB</string>
+         </property>
+         <property name="alignment">
+          <set>Qt::AlignRight|Qt::AlignVCenter</set>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="fxGroupBox">
+      <property name="title">
+       <string>Time Effects (Echo / Reverb)</string>
+      </property>
+      <layout class="QFormLayout" name="fxLayout">
+       <item row="0" column="0">
+        <widget class="QLabel" name="delayLabel">
+         <property name="text">
+          <string>Delay (ms):</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QSlider" name="delaySlider">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="minimum">
+          <number>10</number>
+         </property>
+         <property name="maximum">
+          <number>1000</number>
+         </property>
+         <property name="value">
+          <number>250</number>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="alphaLabel">
+         <property name="text">
+          <string>Feedback (Alpha):</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QSlider" name="alphaSlider">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="minimum">
+          <number>0</number>
+         </property>
+         <property name="maximum">
+          <number>100</number>
+         </property>
+         <property name="value">
+          <number>50</number>
+         </property>
+        </widget>
+       </item>
+      <item row="2" column="0" colspan="2">
+       <widget class="QCheckBox" name="fxBypassCheckBox">
+        <property name="text">
+         <string>Enable Delay / Reverb</string>
+        </property>
+        <property name="checked">
+         <bool>false</bool>
+        </property>
+       </widget>
+      </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="pitchGroupBox">
+      <property name="title">
+       <string>Pitch Detection</string>
+      </property>
+      <layout class="QHBoxLayout" name="pitchLayout">
+      <item>
+       <widget class="QCheckBox" name="pitchBypassCheckBox">
+        <property name="text">
+         <string>Enable Detection</string>
+        </property>
+       </widget>
+      </item>
+       <item>
+        <widget class="QLabel" name="pitchTitleLabel">
+         <property name="text">
+          <string>Fundamental Frequency (f0):</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="pitchValueLabel">
+         <property name="font">
+          <font>
+           <pointsize>14</pointsize>
+           <bold>true</bold>
+          </font>
+         </property>
+         <property name="text">
+          <string>-- Hz</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

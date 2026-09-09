@@ -1,0 +1,126 @@
+/**
+ * @file pitch_detector.h
+ * @brief Pitch detection stage interface.
+ * @version v0.5.0
+ *
+ * Copyright (C) 2023-2026  Pablo Alvarado
+ * EL5805 Procesamiento Digital de Señales
+ * Escuela de Ingeniería Electrónica
+ * Tecnológico de Costa Rica
+ *
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in
+ *    the documentation and/or other materials provided with the
+ *    distribution.
+ *
+ * 3. Neither the name of the authors nor the names of its contributors
+ *    may be used to endorse or promote products derived from this
+ *    software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#ifndef PITCH_DETECTOR_H
+#define PITCH_DETECTOR_H
+
+#include <atomic>
+#include <cstring>
+#include <vector>
+
+#include "core/audio_processor.h"
+
+namespace dsp {
+
+/// Minimum detectable fundamental frequency in Hz.
+static constexpr float PITCH_MIN_HZ = 60.0f;
+
+/// Maximum detectable fundamental frequency in Hz.
+static constexpr float PITCH_MAX_HZ = 1000.0f;
+
+/// Sentinel value returned by get_pitch_hz() when no pitch is detected.
+static constexpr float PITCH_NOT_DETECTED = 0.0f;
+
+/**
+ * @class pitch_detector
+ * @brief Pitch detection stage skeleton.
+ *
+ * @details Transparent analysis stage: passes input audio to output unchanged
+ * while estimating the fundamental frequency (f0). The estimated pitch is
+ * stored in an atomic variable read periodically by the GUI.
+ */
+template <SampleConcept SampleType>
+class pitch_detector final : public audio_processor<SampleType> {
+ public:
+  pitch_detector();
+  ~pitch_detector() override = default;
+
+  void process(std::span<const SampleType> in,
+               std::span<SampleType> out) override;
+
+  void reset() override;
+
+  /**
+   * @brief Returns the most recently estimated fundamental frequency.
+   *
+   * Returns @c PITCH_NOT_DETECTED (0.0 Hz) when no periodic signal is
+   * detected or when the detector has been reset.
+   *
+   * This method is safe to call from any thread: the underlying atomic
+   * uses @c std::memory_order_acquire.
+   */
+  [[nodiscard]] float get_pitch_hz() const noexcept {
+    return 0.0f;
+  }
+
+  /**
+   * @brief Enables or disables pitch detection.  Thread-safe.
+   *
+   * When disabled, @c process() is a passthrough and @c get_pitch_hz()
+   * always returns PITCH_NOT_DETECTED.
+   */
+  void set_enabled(bool enabled) noexcept {
+    enabled_.store(enabled, std::memory_order_relaxed);
+  }
+
+  /** @brief Returns whether pitch detection is currently active. */
+  [[nodiscard]] bool is_enabled() const noexcept {
+    return enabled_.load(std::memory_order_relaxed);
+  }
+
+ protected:
+  void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
+
+ private:
+  // TODO: Declare analysis window or state variables.
+
+  /// Bypass flag.
+  ///
+  /// Defaults to FALSE — process() performs no estimation until the
+  /// student implements autocorrelation or AMDF.  While disabled,
+  /// get_pitch_hz() returns PITCH_NOT_DETECTED.
+  std::atomic<bool> enabled_{false};
+};
+
+}  // namespace dsp
+
+#endif  // PITCH_DETECTOR_H
