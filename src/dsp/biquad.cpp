@@ -70,7 +70,8 @@ void biquad<SampleType>::prepare(std::size_t sample_rate,
 
 template <SampleConcept SampleType>
 void biquad<SampleType>::reset() {
-  // Reset state variables to their initial conditions.
+  s1_ = static_cast<SampleType>(0);
+  s2_ = static_cast<SampleType>(0);
 }
 
 // ---------------------------------------------------------------------------
@@ -159,8 +160,55 @@ template <>
 void biquad<float>::process(std::span<const float> in, std::span<float> out) {
   assert(in.size() == out.size());
 
-  // Passthrough fallback until difference equations are implemented.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  // Cache coefficients locally so the compiler can keep them in registers
+  // throughout the whole block and avoid repeated member accesses.
+  const float b0 = b0_;
+  const float b1 = b1_;
+  const float b2 = b2_;
+  const float a1 = a1_;
+  const float a2 = a2_;
+
+  // Keep the two TDF-II delay states local during block processing.
+  // Besides reducing memory traffic, this makes register allocation easier
+  // for the optimizer. The final states are written back only once.
+  float s1 = s1_;
+  float s2 = s2_;
+
+  const float* input = in.data();
+  float* output = out.data();
+  const std::size_t count = in.size();
+
+  // Transposed Direct Form II:
+  //
+  // y[n] = b0*x[n] + s1
+  // s1'  = b1*x[n] - a1*y[n] + s2
+  // s2'  = b2*x[n] - a2*y[n]
+  //
+  // The denominator convention follows biquad.h
+  // so the feedback terms appear with a negative sign in the difference
+  // equation.
+  for (std::size_t i = 0; i < count; ++i) {
+    // Read the input before writing the output. This also makes exact
+    // in-place processing (in.data() == out.data()) safe
+    const float x = input[i];
+
+    const float y = b0 * x + s1;
+
+    // Compute both next states from the current state before updating it.
+    // Keeping these as independent temporaries exposes as much ILP
+    // as possible to the compiler
+    const float next_s1 = b1 * x - a1 * y + s2;
+    const float next_s2 = b2 * x - a2 * y;
+
+    output[i] = y;
+
+    s1 = next_s1;
+    s2 = next_s2;
+  }
+
+  // Preserve filter history across successive process() calls
+  s1_ = s1;
+  s2_ = s2;
 }
 
 // ---------------------------------------------------------------------------

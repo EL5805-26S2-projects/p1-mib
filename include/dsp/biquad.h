@@ -161,6 +161,10 @@ class biquad {
   SampleType a1_{static_cast<SampleType>(0)};
   SampleType a2_{static_cast<SampleType>(0)};
 
+  // TDF-II delay states.
+  SampleType s1_{static_cast<SampleType>(0)};
+  SampleType s2_{static_cast<SampleType>(0)};
+
   std::size_t sample_rate_{48000};
 };
 
