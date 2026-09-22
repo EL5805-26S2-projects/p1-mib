@@ -40,9 +40,11 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "dsp/biquad.h"
+#include "dsp/biquad.h" //Archivo de cabecera 
 
-#include <cassert>
+#include <immintrin.h>  // Intrinsics AVX2 / FMA3
+
+#include <cassert> 
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -55,32 +57,36 @@ namespace dsp {
 // Constructor / lifecycle
 // ---------------------------------------------------------------------------
 
-template <SampleConcept SampleType>
-biquad<SampleType>::biquad() {
-  // Default coefficients implement an identity filter.
-  reset();
+template <SampleConcept SampleType> 
+biquad<SampleType>::biquad() { //Constructor de la clase. 
+  reset(); //Llamada al método reset
 }
 
-template <SampleConcept SampleType>
-void biquad<SampleType>::prepare(std::size_t sample_rate,
-                                 [[maybe_unused]] std::size_t max_block_size) {
+template <SampleConcept SampleType> //Metodo que configura la frecuencia de muestreo de la instancia del filtro y reinicia los estados
+void biquad<SampleType>::prepare(std::size_t sample_rate, 
+                                 [[maybe_unused]] std::size_t max_block_size) { //Usar size_t para sample_rate hace que el sistema
+                                  //sea más flexible respecto a usar un simple uint_x
   sample_rate_ = sample_rate;
   reset();
 }
 
 template <SampleConcept SampleType>
-void biquad<SampleType>::reset() {
-  // Reset state variables to their initial conditions.
+void biquad<SampleType>::reset() { //Método que reinicia los estados del filtro
+  x1_ = static_cast<SampleType>(0); //***Preguntar por qué no solo = 0
+  x2_ = static_cast<SampleType>(0);
+  y1_ = static_cast<SampleType>(0);
+  y2_ = static_cast<SampleType>(0);
 }
 
 // ---------------------------------------------------------------------------
 // Coefficient loading
 // ---------------------------------------------------------------------------
 
-template <SampleConcept SampleType>
+template <SampleConcept SampleType> //Método que asigna los coeficientes internos (atributos) de la instancia
 void biquad<SampleType>::set_coefficients(SampleType b0, SampleType b1,
                                           SampleType b2, SampleType a1,
-                                          SampleType a2) {
+                                          SampleType a2) { //Coeficientes son de ese tipo de dato para mantener coherencia
+                                                          //con el tipo de dato de las muestras, evitando castings
   b0_ = b0;
   b1_ = b1;
   b2_ = b2;
@@ -88,13 +94,12 @@ void biquad<SampleType>::set_coefficients(SampleType b0, SampleType b1,
   a2_ = a2;
 }
 
-template <SampleConcept SampleType>
-void biquad<SampleType>::set_coefficients(std::span<const SampleType> coeffs) {
+template <SampleConcept SampleType> //Asigna los coeficientes en caso de que se pasen como un arreglo empaquetado. 
+void biquad<SampleType>::set_coefficients(std::span<const SampleType> coeffs) { // El uso de std::span<const SampleType> ayuda a no acceder a memoria no asignada y permite solo leer
   assert(coeffs.size() >= 6 &&
-         "SOS row must have at least 6 elements: "
-         "[b0, b1, b2, a0, a1, a2]");
+         "SOS row must have at least 6 elements: [b0, b1, b2, a0, a1, a2]"); //Verifica que el arreglo sea de al menos 6 elementos. No debería ser de maximo 6?
 
-  if (coeffs.size() < 6) {
+  if (coeffs.size() < 6) { 
     throw std::invalid_argument(
         "SOS row must contain at least 6 elements [b0, b1, b2, a0, a1, a2]");
   }
@@ -107,13 +112,11 @@ void biquad<SampleType>::set_coefficients(std::span<const SampleType> coeffs) {
           "Denominator coefficient a0 cannot be zero in an SOS section.");
     }
 
-    // Direct assignment if already monic within single-precision tolerance.
     if (std::fabs(a0 - 1.0f) < 1e-6f) {
       set_coefficients(coeffs[0], coeffs[1], coeffs[2], coeffs[4], coeffs[5]);
       return;
     }
 
-    // Normalize entire transfer function to enforce monic denominator (a0 = 1).
     const float inv_a0 = 1.0f / a0;
     set_coefficients(coeffs[0] * inv_a0, coeffs[1] * inv_a0, coeffs[2] * inv_a0,
                      coeffs[4] * inv_a0, coeffs[5] * inv_a0);
@@ -125,14 +128,12 @@ void biquad<SampleType>::set_coefficients(std::span<const SampleType> coeffs) {
           "Denominator coefficient a0 cannot be zero in a Q1.15 SOS section.");
     }
 
-    // Direct assignment if normalized to maximum representable Q1.15 unity.
     if (std::abs(static_cast<int>(a0_raw) -
                  static_cast<int>(fixed_point::Q15_MAX)) <= 1) {
       set_coefficients(coeffs[0], coeffs[1], coeffs[2], coeffs[4], coeffs[5]);
       return;
     }
 
-    // Normalize via floating-point intermediate to avoid integer truncation.
     const float a0_flt = fixed_point::to_float(a0_raw);
     const float inv_a0 = 1.0f / a0_flt;
 
@@ -145,38 +146,81 @@ void biquad<SampleType>::set_coefficients(std::span<const SampleType> coeffs) {
   }
 }
 
-template <SampleConcept SampleType>
+template <SampleConcept SampleType> //Revisar despues esta tercera implementacion del metodo
 void biquad<SampleType>::set_coefficients(
     std::initializer_list<SampleType> coeffs) {
-  set_coefficients(std::span<const SampleType>(coeffs.begin(), coeffs.size()));
+  set_coefficients(std::span<const SampleType>(coeffs.begin(), coeffs.size())); //Revosar como funciona esta conversion 
 }
 
 // ---------------------------------------------------------------------------
-// process() — float specialisation
+// process() — float specialisation (AVX2 / FMA3 Accelerated)
 // ---------------------------------------------------------------------------
 
 template <>
 void biquad<float>::process(std::span<const float> in, std::span<float> out) {
-  assert(in.size() == out.size());
+  assert(in.size() == out.size()); //Revisar por qué se coloca la aserción aquí
 
-  // Passthrough fallback until difference equations are implemented.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  // Copia local en registros de CPU para evitar re-lecturas en RAM
+  float x1 = x1_;
+  float x2 = x2_;
+  float y1 = y1_;
+  float y2 = y2_;
+
+  const std::size_t num_samples = in.size();
+
+  for (std::size_t i = 0; i < num_samples; ++i) {
+    const float x0 = in[i];
+
+    // Cargar operandos en registros SIMD de 128 bits
+    const __m128 v_b0 = _mm_set_ss(b0_);
+    const __m128 v_x0 = _mm_set_ss(x0);
+    const __m128 v_b1 = _mm_set_ss(b1_);
+    const __m128 v_x1 = _mm_set_ss(x1);
+    const __m128 v_b2 = _mm_set_ss(b2_);
+    const __m128 v_x2 = _mm_set_ss(x2);
+    const __m128 v_ma1 = _mm_set_ss(-a1_);
+    const __m128 v_y1 = _mm_set_ss(y1);
+    const __m128 v_ma2 = _mm_set_ss(-a2_);
+    const __m128 v_y2 = _mm_set_ss(y2);
+
+    // Acumulación en hardware mediante Fused Multiply-Add (FMA)
+    // Calcula: (-a2 * y2) + (-a1 * y1) + (b2 * x2) + (b1 * x1) + (b0 * x0)
+    __m128 acc = _mm_mul_ss(v_ma2, v_y2);
+    acc = _mm_fmadd_ss(v_ma1, v_y1, acc);
+    acc = _mm_fmadd_ss(v_b2, v_x2, acc);
+    acc = _mm_fmadd_ss(v_b1, v_x1, acc);
+    acc = _mm_fmadd_ss(v_b0, v_x0, acc);
+
+    const float y0 = _mm_cvtss_f32(acc);
+
+    out[i] = y0;
+
+    // Actualización de retardos (pipeline shift)
+    x2 = x1;
+    x1 = x0;
+    y2 = y1;
+    y1 = y0;
+  }
+
+  // Persistir los estados para el próximo bloque de audio
+  x1_ = x1;
+  x2_ = x2;
+  y1_ = y1;
+  y2_ = y2;
 }
 
 // ---------------------------------------------------------------------------
-// process() — q15_t specialisation
+// process() — q15_t specialisation (Pendiente)
 // ---------------------------------------------------------------------------
 
 template <>
 void biquad<q15_t>::process(std::span<const q15_t> in, std::span<q15_t> out) {
   assert(in.size() == out.size());
-
-  // Passthrough fallback until difference equations are implemented.
   std::memcpy(out.data(), in.data(), in.size_bytes());
 }
 
 // ---------------------------------------------------------------------------
-// Explicit instantiations — required for templates defined in .cpp files
+// Explicit instantiations
 // ---------------------------------------------------------------------------
 template class biquad<float>;
 template class biquad<q15_t>;
