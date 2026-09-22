@@ -40,6 +40,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#pragma GCC target("avx2,fma")  // Habilita instrucciones AVX2 y FMA3 para este archivo
 #include "dsp/biquad.h" //Archivo de cabecera 
 
 #include <immintrin.h>  // Intrinsics AVX2 / FMA3
