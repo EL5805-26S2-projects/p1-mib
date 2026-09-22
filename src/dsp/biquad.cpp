@@ -92,7 +92,7 @@ void biquad<SampleType>::set_coefficients(SampleType b0, SampleType b1,
   b2_ = b2;
   a1_ = a1;
   a2_ = a2;
-}
+} //** Ojo con esto para q1.15: coeficientes deben sí o sí ser menores a 1 en magnitud
 
 template <SampleConcept SampleType> //Asigna los coeficientes en caso de que se pasen como un arreglo empaquetado. 
 void biquad<SampleType>::set_coefficients(std::span<const SampleType> coeffs) { // El uso de std::span<const SampleType> ayuda a no acceder a memoria no asignada y permite solo leer
@@ -158,7 +158,7 @@ void biquad<SampleType>::set_coefficients(
 
 template <>
 void biquad<float>::process(std::span<const float> in, std::span<float> out) {
-  assert(in.size() == out.size()); //Revisar por qué se coloca la aserción aquí
+  assert(in.size() == out.size()); //Revisar después por qué se coloca la aserción aquí, en vez de al final
 
   // Copia local en registros de CPU para evitar re-lecturas en RAM
   float x1 = x1_;
@@ -166,13 +166,14 @@ void biquad<float>::process(std::span<const float> in, std::span<float> out) {
   float y1 = y1_;
   float y2 = y2_;
 
-  const std::size_t num_samples = in.size();
+  const std::size_t num_samples = in.size(); //Se guarda el numero de muestras en tipo de dato size_t
 
   for (std::size_t i = 0; i < num_samples; ++i) {
     const float x0 = in[i];
 
-    // Cargar operandos en registros SIMD de 128 bits
-    const __m128 v_b0 = _mm_set_ss(b0_);
+    // Cargar operandos en registros SIMD de 128 bits. Noto que en cada vuelta se cargan los coeficientes (posible mejora)
+    //Aquí debo revisar lo de [0,0,0, variable]. Al parecer no hay correspondencia directa entre __m128 y cada registro vectorial
+    const __m128 v_b0 = _mm_set_ss(b0_); //Toma los coeficientes y muestras y los coloca en los registros vectoriales
     const __m128 v_x0 = _mm_set_ss(x0);
     const __m128 v_b1 = _mm_set_ss(b1_);
     const __m128 v_x1 = _mm_set_ss(x1);
@@ -185,24 +186,24 @@ void biquad<float>::process(std::span<const float> in, std::span<float> out) {
 
     // Acumulación en hardware mediante Fused Multiply-Add (FMA)
     // Calcula: (-a2 * y2) + (-a1 * y1) + (b2 * x2) + (b1 * x1) + (b0 * x0)
-    __m128 acc = _mm_mul_ss(v_ma2, v_y2);
-    acc = _mm_fmadd_ss(v_ma1, v_y1, acc);
+    __m128 acc = _mm_mul_ss(v_ma2, v_y2); //Multiplica
+    acc = _mm_fmadd_ss(v_ma1, v_y1, acc); //MUltiplica y suma al acumulador. Aqui es dond esta la ventaja de AVX2
     acc = _mm_fmadd_ss(v_b2, v_x2, acc);
     acc = _mm_fmadd_ss(v_b1, v_x1, acc);
     acc = _mm_fmadd_ss(v_b0, v_x0, acc);
 
-    const float y0 = _mm_cvtss_f32(acc);
-
+    const float y0 = _mm_cvtss_f32(acc); //EXtrae el acumulador del registro y lo convierte a float
+    //Posible mejora: usar unicamente out[i] y eliminar y0
     out[i] = y0;
 
-    // Actualización de retardos (pipeline shift)
+    // Actualización de estados locales del METODO
     x2 = x1;
     x1 = x0;
     y2 = y1;
     y1 = y0;
   }
 
-  // Persistir los estados para el próximo bloque de audio
+  // Se actualizan los estados (atributos) de la clase
   x1_ = x1;
   x2_ = x2;
   y1_ = y1;
@@ -213,10 +214,59 @@ void biquad<float>::process(std::span<const float> in, std::span<float> out) {
 // process() — q15_t specialisation (Pendiente)
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// process() — q15_t specialisation (Fixed-Point Direct Form I)
+// ---------------------------------------------------------------------------
+
 template <>
 void biquad<q15_t>::process(std::span<const q15_t> in, std::span<q15_t> out) {
   assert(in.size() == out.size());
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+
+  // Copia inicial de los estados (atributos)
+  q15_t x1 = x1_;
+  q15_t x2 = x2_;
+  q15_t y1 = y1_;
+  q15_t y2 = y2_;
+
+  const std::size_t num_samples = in.size(); //Se guarda el numero de muestras
+
+  for (std::size_t i = 0; i < num_samples; ++i) { //Se recorre cada muestra de entrada
+    const q15_t x0 = in[i]; //Es necesaria esta asignacion?
+
+   
+    std::int32_t acc = 0; //Se inicia en 0 acumulador entero
+    acc += static_cast<std::int32_t>(b0_) * static_cast<std::int32_t>(x0);
+    //Se toman los dos Q1.15 y se interpretan como de 32 bits (extendiendo el signo) para multiplicarlos. Esto evita que ocurra desbordamiento
+    acc += static_cast<std::int32_t>(b1_) * static_cast<std::int32_t>(x1);
+    acc += static_cast<std::int32_t>(b2_) * static_cast<std::int32_t>(x2);
+    acc -= static_cast<std::int32_t>(a1_) * static_cast<std::int32_t>(y1);
+    acc -= static_cast<std::int32_t>(a2_) * static_cast<std::int32_t>(y2);
+    //El resultado está contenido en el acumulador es ENTERO de 32 bits; se puede interpretar como Q2.30. Hay que transformarlo de nuevo a Q1.15
+
+    acc >>= 15; // desplazamiento de 15 bits preservando el signo (divide por 2e15). Se retorna al rango Q1.15 pero con 32 bits
+
+    // Saturacion para quedarnos entre -1 y 0.999...
+    if (acc > 32767) { //Maximo de entero con signo (16 bits)
+      acc = 32767;
+    } else if (acc < -32768) { //Minimo de entero con signo (16 bits)
+      acc = -32768;
+    }
+
+    const auto y0 = static_cast<q15_t>(acc); //Se convierte a q15_t
+    out[i] = y0;
+
+    // Actualización de estados locales del METODO
+    x2 = x1;
+    x1 = x0;
+    y2 = y1;
+    y1 = y0;
+  }
+
+  // Se actualizan los estados (atributos) de la clase
+  x1_ = x1;
+  x2_ = x2;
+  y1_ = y1;
+  y2_ = y2;
 }
 
 // ---------------------------------------------------------------------------
