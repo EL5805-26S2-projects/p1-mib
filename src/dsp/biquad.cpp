@@ -70,7 +70,16 @@ void biquad<SampleType>::prepare(std::size_t sample_rate,
 
 template <SampleConcept SampleType>
 void biquad<SampleType>::reset() {
-  // Reset state variables to their initial conditions.
+  // Return the TDFII delay line to rest (zero).
+  //
+  // After a reset the filter behaves as if it had never seen a sample:
+  // the same input block fed before and after a reset produces identical
+  // output (see tests/test_infrastructure.cpp, ResetClearsDelayState).
+  //
+  // Coefficients are intentionally NOT touched here: reset() only clears
+  // the filter history, never the configured transfer function.
+  z1_ = 0.0f;
+  z2_ = 0.0f;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,12 +164,79 @@ void biquad<SampleType>::set_coefficients(
 // process() — float specialisation
 // ---------------------------------------------------------------------------
 
+/**
+ * Filters one block in real time using Transposed Direct Form II (TDFII).
+ *
+ * Transfer function implemented (a0 is normalised to 1 and not stored):
+ *
+ * @verbatim
+ *          b0 + b1*z^-1 + b2*z^-2
+ *  H(z) = -------------------------
+ *          1  + a1*z^-1 + a2*z^-2
+ * @endverbatim
+ *
+ * Difference equation (a1, a2 enter with their stored sign):
+ *
+ * @verbatim
+ *  y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2]
+ *               - a1*y[n-1] - a2*y[n-2]
+ * @endverbatim
+ *
+ * TDFII rearranges that recurrence to need only TWO state variables,
+ * which is the minimum for a second-order section and keeps the inner
+ * loop fast:
+ *
+ * @verbatim
+ *  y   = b0*x + z1
+ *  z1  = b1*x - a1*y + z2
+ *  z2  = b2*x - a2*y
+ * @endverbatim
+ *
+ * Real-time safety: the loop performs pure scalar arithmetic only.  No
+ * heap allocation, no locks, no I/O, no calls that could block.  The two
+ * state variables live in the object (z1_, z2_) and are read in and
+ * written back once per call, so state is preserved across blocks and a
+ * long signal partitioned into blocks gives the same result as a single
+ * block.
+ *
+ * The recurrence reads each input sample exactly once and overwrites it
+ * only after it has been consumed, so in-place processing (out.data() ==
+ * in.data()) is safe.
+ */
 template <>
 void biquad<float>::process(std::span<const float> in, std::span<float> out) {
   assert(in.size() == out.size());
+  const std::size_t n = in.size();
 
-  // Passthrough fallback until difference equations are implemented.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  // Coefficients are set from the control thread and do not change during
+  // processing, so load them ONCE into locals.  The compiler can keep them
+  // in registers for the whole loop instead of re-loading the member
+  // variables on every sample (5 fewer loads per sample).
+  const float b0 = b0_;
+  const float b1 = b1_;
+  const float b2 = b2_;
+  const float a1 = a1_;
+  const float a2 = a2_;
+
+  // Work on local copies of the delay-line state so the whole recursion
+  // stays in registers.  They are written back at the end of the block.
+  float z1 = z1_;
+  float z2 = z2_;
+
+  const float* const x = in.data();
+  float* const       y = out.data();
+
+  for (std::size_t i = 0; i < n; ++i) {
+    const float xi  = x[i];             // current input sample
+    const float acc = b0 * xi + z1;     // output sample y[n]
+    y[i] = acc;
+    z1 = b1 * xi - a1 * acc + z2;       // advance first-order delay
+    z2 = b2 * xi - a2 * acc;            // advance second-order delay
+  }
+
+  // Persist the state for the next block.
+  z1_ = z1;
+  z2_ = z2;
 }
 
 // ---------------------------------------------------------------------------

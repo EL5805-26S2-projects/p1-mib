@@ -161,6 +161,24 @@ class biquad {
   SampleType a1_{static_cast<SampleType>(0)};
   SampleType a2_{static_cast<SampleType>(0)};
 
+  // Transposed Direct Form II (TDFII) delay-line state, used exclusively by
+  // the biquad<float> specialization of process().
+  //
+  // Per-sample recursion:
+  //   y[n] = b0*x[n] + z1_          (the output sample)
+  //   z1_  = b1*x[n] - a1*y[n] + z2_  (first-order delay update)
+  //   z2_  = b2*x[n] - a2*y[n]        (second-order delay update)
+  //
+  // These two floats carry all the filter history, so a long signal split
+  // into consecutive blocks produces exactly the same output as a single
+  // block of the full length.  reset() returns them to rest (zero).
+  //
+  // Declared as float even though SampleType may be q15_t: only the float
+  // specialization reads them; the q15_t specialization keeps its own
+  // processing path.
+  float z1_{0.0f};
+  float z2_{0.0f};
+
   std::size_t sample_rate_{48000};
 };
 
