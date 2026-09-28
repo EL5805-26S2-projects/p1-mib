@@ -184,6 +184,7 @@ if gtest.found()
     'tests/test_biquad.cpp',
     'tests/test_fixed_point.cpp',
     'tests/test_biquad_reference.cpp',
+    'tests/test_cascade.cpp',
   )
 
   test_exe = executable('test_pds',
