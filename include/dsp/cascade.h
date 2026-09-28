@@ -47,6 +47,7 @@
 #include <vector>
 
 #include "core/audio_types.h"
+#include "dsp/biquad.h"
 
 namespace dsp {
 
@@ -145,10 +146,16 @@ class cascade {
     return num_stages_;
   }
 
- private:
+  private:
+  // Contiguous storage for all SOS sections.
+  std::vector<biquad<SampleType>> sections_;
+
   // Number of configured second-order sections.
   std::size_t num_stages_{0};
+
+  // Current stream geometry.
   std::size_t sample_rate_{48000};
+  std::size_t max_block_size_{0};
 };
 
 }  // namespace dsp

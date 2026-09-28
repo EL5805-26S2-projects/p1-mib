@@ -107,8 +107,8 @@ namespace {
 static constexpr float kB0 = +3.916126660547368e-03f;
 static constexpr float kB1 = +7.832253321094737e-03f;
 static constexpr float kB2 = +3.916126660547368e-03f;
-static constexpr float kA1 = +1.815341082704568e+00f;
-static constexpr float kA2 = -8.310055893467575e-01f;
+static constexpr float kA1 = -1.815341082704568e+00f;
+static constexpr float kA2 = +8.310055893467575e-01f;
 
 // ---------------------------------------------------------------------------
 // Reference impulse response — 256 samples, double precision rounded to float

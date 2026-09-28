@@ -42,6 +42,7 @@
 
 #include "dsp/cascade.h"
 
+#include <cassert>
 #include <cstring>
 #include <stdexcept>
 
@@ -49,14 +50,20 @@ namespace dsp {
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::prepare(std::size_t sample_rate,
-                                  [[maybe_unused]] std::size_t max_block_size) {
+                                  std::size_t max_block_size) {
   sample_rate_ = sample_rate;
-  reset();
+  max_block_size_ = max_block_size;
+
+  for (auto& section : sections_) {
+    section.prepare(sample_rate, max_block_size);
+  }
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::reset() {
-  // Reset filter states.
+  for (auto& section : sections_) {
+    section.reset();
+  }
 }
 
 template <SampleConcept SampleType>
@@ -69,14 +76,57 @@ void cascade<SampleType>::set_coefficients(
         "Flat SOS matrix size must be a multiple of 6.");
   }
 
-  num_stages_ = sos_matrix.size() / SOS_ROW_SIZE;
+  const std::size_t previous_stage_count = sections_.size();
+  const std::size_t new_stage_count =
+      sos_matrix.size() / SOS_ROW_SIZE;
+
+  sections_.resize(new_stage_count);
+
+  for (std::size_t stage = 0; stage < new_stage_count; ++stage) {
+    const auto row =
+        sos_matrix.subspan(stage * SOS_ROW_SIZE, SOS_ROW_SIZE);
+
+    sections_[stage].set_coefficients(row);
+  }
+
+  // If new sections are added after prepare(), configure only
+  // those new sections with the current stream geometry.
+  if (max_block_size_ != 0 && new_stage_count > previous_stage_count) {
+    for (std::size_t stage = previous_stage_count;
+         stage < new_stage_count; ++stage) {
+      sections_[stage].prepare(sample_rate_, max_block_size_);
+    }
+  }
+
+  num_stages_ = new_stage_count;
 }
 
 template <SampleConcept SampleType>
-void cascade<SampleType>::process(std::span<const SampleType> in,
-                                  std::span<SampleType> out) {
-  // To be implemented: fallback passthrough.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+void cascade<SampleType>::process(
+    std::span<const SampleType> in,
+    std::span<SampleType> out) {
+  assert(in.size() == out.size());
+
+  if (in.empty()) {
+    return;
+  }
+
+  if (sections_.empty()) {
+    if (in.data() != out.data()) {
+      std::memcpy(out.data(), in.data(), in.size_bytes());
+    }
+    return;
+  }
+
+  // First section: input -> output.
+  sections_[0].process(in, out);
+
+  // Remaining sections operate directly on the output buffer.
+  const std::span<const SampleType> stage_input(out.data(), out.size());
+
+  for (std::size_t stage = 1; stage < sections_.size(); ++stage) {
+    sections_[stage].process(stage_input, out);
+  }
 }
 
 // ---------------------------------------------------------------------------
