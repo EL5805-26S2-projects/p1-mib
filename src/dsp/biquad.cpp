@@ -167,22 +167,24 @@ void biquad<float>::process(std::span<const float> in, std::span<float> out) {
   float y1 = y1_;
   float y2 = y2_;
 
+  //MEJORA: Ahora se cargan los coeficientes fuera del bucle, evitando cargarlos en cada muestra procesada.
+  const __m128 v_b0 = _mm_set_ss(b0_);
+  const __m128 v_b1 = _mm_set_ss(b1_);
+  const __m128 v_b2 = _mm_set_ss(b2_);
+  const __m128 v_ma1 = _mm_set_ss(-a1_);
+  const __m128 v_ma2 = _mm_set_ss(-a2_);
+
   const std::size_t num_samples = in.size(); //Se guarda el numero de muestras en tipo de dato size_t
 
   for (std::size_t i = 0; i < num_samples; ++i) {
-    const float x0 = in[i];
+    const float x0 = in[i]; //in[i] corresponde a la muestra actual x0
 
-    // Cargar operandos en registros SIMD de 128 bits. Noto que en cada vuelta se cargan los coeficientes (posible mejora)
-    //Aquí debo revisar lo de [0,0,0, variable]. Al parecer no hay correspondencia directa entre __m128 y cada registro vectorial
-    const __m128 v_b0 = _mm_set_ss(b0_); //Toma los coeficientes y muestras y los coloca en los registros vectoriales
+    // Cargar operandos en registros SIMD de 128 bits.
+    //Aquí debo revisar lo de [0,0,0, variable]. Al parecer no hay correspondencia directa entre __m128 y cada registro vectorial //Toma los coeficientes y muestras y los coloca en los registros vectoriales
     const __m128 v_x0 = _mm_set_ss(x0);
-    const __m128 v_b1 = _mm_set_ss(b1_);
     const __m128 v_x1 = _mm_set_ss(x1);
-    const __m128 v_b2 = _mm_set_ss(b2_);
     const __m128 v_x2 = _mm_set_ss(x2);
-    const __m128 v_ma1 = _mm_set_ss(-a1_);
     const __m128 v_y1 = _mm_set_ss(y1);
-    const __m128 v_ma2 = _mm_set_ss(-a2_);
     const __m128 v_y2 = _mm_set_ss(y2);
 
     // Acumulación en hardware mediante Fused Multiply-Add (FMA)
@@ -193,15 +195,13 @@ void biquad<float>::process(std::span<const float> in, std::span<float> out) {
     acc = _mm_fmadd_ss(v_b1, v_x1, acc);
     acc = _mm_fmadd_ss(v_b0, v_x0, acc);
 
-    const float y0 = _mm_cvtss_f32(acc); //EXtrae el acumulador del registro y lo convierte a float
-    //Posible mejora: usar unicamente out[i] y eliminar y0
-    out[i] = y0;
+    out[i] = _mm_cvtss_f32(acc); //EXtrae el acumulador del registro y lo convierte a float. Corresponde a la muestra actual de salida y0
 
     // Actualización de estados locales del METODO
     x2 = x1;
     x1 = x0;
     y2 = y1;
-    y1 = y0;
+    y1 = out[i];
   }
 
   // Se actualizan los estados (atributos) de la clase
