@@ -97,12 +97,13 @@ void validate_sos_shape(std::size_t coefficient_count, std::size_t capacity) {
 template <SampleConcept SampleType>
 void reset_sections(std::span<biquad<SampleType>> sections) {
   for (auto& section : sections) {
-    section.reset();
+    section.reset(); //Aplica metodo reset a cada biquad dentro del arreglo 
   }
 }
 
 // Copies a non-empty block; tolerates source and target being the same
 // buffer (memmove is defined for overlapping ranges, memcpy is not).
+//Se usa cuando no hay filtros activos y se copia la entrada a la salida
 template <SampleConcept SampleType>
 void copy_block(std::span<const SampleType> source,
                 std::span<SampleType> target) noexcept {
@@ -119,34 +120,34 @@ void cascade<SampleType>::prepare(std::size_t sample_rate,
   sample_rate_ = sample_rate;
   // biquad::prepare() also resets the section state, so no extra reset().
   for (auto& section : sections_) {
-    section.prepare(sample_rate, max_block_size);
+    section.prepare(sample_rate, max_block_size); //Se ajusta cada etapa indiviual
   }
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::reset() {
-  reset_sections<SampleType>(sections_);
+  reset_sections<SampleType>(sections_); 
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::set_coefficients(
     std::span<const SampleType> sos_matrix) {
-  validate_sos_shape(sos_matrix.size(), sections_.size());
-  const std::size_t stages = sos_matrix.size() / SOS_ROW_SIZE;
+  validate_sos_shape(sos_matrix.size(), sections_.size()); //Se valida el vector de coeficientes
+  const std::size_t stages = sos_matrix.size() / SOS_ROW_SIZE;  //Se extrae el numero de etapas activas
 
   // Staged load: if a biquad rejects its row (e.g. a0 == 0) the exception
   // propagates here and the live sections remain untouched.
-  auto staged = sections_;
+  auto staged = sections_; //Copia el arreglo de biquads existente
   for (std::size_t row = 0; row < stages; ++row) {
     staged.at(row).set_coefficients(
-        sos_matrix.subspan(row * SOS_ROW_SIZE, SOS_ROW_SIZE));
+        sos_matrix.subspan(row * SOS_ROW_SIZE, SOS_ROW_SIZE)); //Se asignan los coeficientes extrayendo un pedacito de todo el vector
   }
-  if (stages != num_stages_) {
+  if (stages != num_stages_) { //En caso que se quiera cambiar el numero de etapas, TODAS SE REINICIAN
     reset_sections<SampleType>(staged);
   }
 
-  sections_ = staged;
-  num_stages_ = stages;
+  sections_ = staged; //Se actualizan los biquads con los nuevos coeficientes
+  num_stages_ = stages; //Se actualiza el numero de etapas activas
 }
 
 template <SampleConcept SampleType>
