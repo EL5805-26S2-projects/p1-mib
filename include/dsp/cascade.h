@@ -104,6 +104,8 @@ class cascade {
    * @param sample_rate     Hardware sampling rate in Hz.
    * @param max_block_size  Maximum frames per callback period.
    */
+
+  //Se definen las firmas de los métodos de la clase
   void prepare(std::size_t sample_rate, std::size_t max_block_size);
 
   /**
@@ -143,6 +145,7 @@ class cascade {
   /**
    * @brief Returns the number of second-order sections in the chain.
    */
+  //Retorna el número de etapas
   [[nodiscard]] std::size_t num_stages() const noexcept {
     return num_stages_;
   }
@@ -154,16 +157,18 @@ class cascade {
    * Single source of truth for the capacity: every other use obtains it
    * through @c sections_.size().
    */
-  static constexpr std::size_t MAX_STAGES = 16;
+  static constexpr std::size_t MAX_STAGES = 16; //Numero de etapas de biquad a implementar. ESTA FIJO Y SE CONOCE EN COMPILACION
 
   // Fixed-capacity storage.  The sections live inside the cascade object,
   // so neither set_coefficients() nor process() ever touches the heap.
   // Only the first num_stages_ entries are part of the chain.
-  std::array<biquad<SampleType>, MAX_STAGES> sections_{};
+  std::array<biquad<SampleType>, MAX_STAGES> sections_{}; //Genera un arreglo que contiene multiples objetos biquad (16)
+  //Esto es como llegar en SV y hacer 16 instancias del biquad con el constructor new()
 
   // Number of configured second-order sections (invariant: <= MAX_STAGES).
-  std::size_t num_stages_{0};
-  std::size_t sample_rate_{48000};
+  //Define dos atributos de la clase y les da valores inciales (ambos enteros sin signo) 
+  std::size_t num_stages_{0}; //Cantidad de filtros en uso
+  std::size_t sample_rate_{48000}; //Frecuencia de muestreo
 };
 
 }  // namespace dsp

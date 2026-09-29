@@ -78,15 +78,16 @@ namespace dsp {
 namespace {
 
 // Width of one SOS row: [b0, b1, b2, a0, a1, a2].
-constexpr std::size_t SOS_ROW_SIZE = 6;
+constexpr std::size_t SOS_ROW_SIZE = 6; //Se define constante con el npumero de coeficientes de cada filtro. Se conoce ya en tiempo de compilacion
 
+//Funcion independiente a la clase. Existe solo dentro de este archivo cascade.cpp
 // Rejects malformed matrices before any state is modified.
 void validate_sos_shape(std::size_t coefficient_count, std::size_t capacity) {
-  if (coefficient_count % SOS_ROW_SIZE != 0) {
+  if (coefficient_count % SOS_ROW_SIZE != 0) { //En caso que el numero coeficientes no sea multiplo de 6...
     throw std::invalid_argument("Flat SOS matrix size must be a multiple of " +
                                 std::to_string(SOS_ROW_SIZE) + ".");
   }
-  if (coefficient_count / SOS_ROW_SIZE > capacity) {
+  if (coefficient_count / SOS_ROW_SIZE > capacity) { //En caso que se hayan introducido más coeficientes de los que se necesitan para n filtros...
     throw std::invalid_argument("SOS matrix exceeds the cascade capacity of " +
                                 std::to_string(capacity) + " sections.");
   }
@@ -150,28 +151,34 @@ void cascade<SampleType>::set_coefficients(
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::process(std::span<const SampleType> in,
-                                  std::span<SampleType> out) {
+                                  std::span<SampleType> out) { //Se pone el const para evitar modificar las muestras de la entrada
   assert(in.size() == out.size());
   // Never touch memory past the shorter span, even when NDEBUG removes the
   // assertion above.
-  const std::size_t frames = std::min(in.size(), out.size());
-  if (frames == 0) {
+  const std::size_t frames = std::min(in.size(), out.size()); //Asigna el número de muestras a procesar usando el buffer más pequeño entre entrada y salida
+  //Ambos buffers pueden ser de distinta longitud
+  if (frames == 0) { //Si no hay nada que procesar retorna
     return;
   }
-  const auto source = in.first(frames);
+  //Extraigo un mismo numero de muestras del buffer de entrada y salida (según lo definido antes)
+  //Con el método first genero vistas de la entrada y salida
+  const auto source = in.first(frames); 
   const auto target = out.first(frames);
 
   // Only the first num_stages_ sections take part in the chain.
+  // Crea una view del arreglo de biquads existente, para solo considerar los que están activos.
   const auto sections =
       std::span<biquad<SampleType>>(sections_).first(num_stages_);
-  if (sections.empty()) {
+  if (sections.empty()) { //Si no hay filtros activos se copia el buffer de entrada en el de salida
     copy_block(source, target);
     return;
   }
 
-  sections.front().process(source, target);
-  for (auto& section : sections.subspan(1)) {
-    section.process(target, target);
+  //A como se encuentra actualmente, cada buffer debe ser procesado al completo antes de ser pasado al siguiente biquad
+  //Solo uno de los biquads queda acttivo procesando, mientras que el resto queda ocioso. Esto se puede mejorar
+  sections.front().process(source, target); //Mete al primer biquad el buffer de entrada y escribe su resultado en el buffer de salida
+  for (auto& section : sections.subspan(1)) { //sections.subspan(1) genera otra vista que no incluye el primer biquad
+    section.process(target, target); //Toma la salida del anterior biquad y la usa como entrada. A su vez, guarda el resultado en el mismo target
   }
 }
 
