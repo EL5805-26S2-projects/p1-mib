@@ -43,10 +43,12 @@
 #ifndef CASCADE_H
 #define CASCADE_H
 
+#include <array>
+#include <cstddef>
 #include <span>
-#include <vector>
 
 #include "core/audio_types.h"
+#include "dsp/biquad.h"
 
 namespace dsp {
 
@@ -146,7 +148,20 @@ class cascade {
   }
 
  private:
-  // Number of configured second-order sections.
+  /**
+   * @brief Maximum number of second-order sections a cascade can hold.
+   *
+   * Single source of truth for the capacity: every other use obtains it
+   * through @c sections_.size().
+   */
+  static constexpr std::size_t MAX_STAGES = 16;
+
+  // Fixed-capacity storage.  The sections live inside the cascade object,
+  // so neither set_coefficients() nor process() ever touches the heap.
+  // Only the first num_stages_ entries are part of the chain.
+  std::array<biquad<SampleType>, MAX_STAGES> sections_{};
+
+  // Number of configured second-order sections (invariant: <= MAX_STAGES).
   std::size_t num_stages_{0};
   std::size_t sample_rate_{48000};
 };

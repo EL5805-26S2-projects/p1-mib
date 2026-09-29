@@ -1,6 +1,6 @@
 /**
  * @file cascade.cpp
- * @brief Multi-section filter bank fallback stubs.
+ * @brief Cascade of biquad sections: SOS loading and block processing.
  * @version v0.4.0
  *
  * Copyright (C) 2023-2026  Pablo Alvarado
@@ -40,43 +40,139 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+// ---------------------------------------------------------------------------
+// Design notes
+//
+// Data structure
+//   The cascade owns a fixed-capacity std::array of dsp::biquad instances
+//   plus the count of active sections (num_stages_).  Keeping the sections
+//   inside the object guarantees that no call ever allocates, so the class
+//   is real-time safe by construction and trivially RAII-compliant.  The
+//   price is an upper bound on the number of sections (MAX_STAGES).
+//
+// Processing order
+//   Block-major: each section filters the whole block before the next one
+//   starts.  Section 0 reads `in` and writes `out`; every later section
+//   filters `out` in place (dsp::biquad reads each input sample before
+//   writing the output sample, so aliasing is safe).  A sample-major order
+//   would need a per-sample entry point that dsp::biquad does not expose.
+//
+// Coefficient reload
+//   The new matrix is loaded into a staged copy of the sections and only
+//   committed if every row is accepted, which gives the strong exception
+//   guarantee.  If the number of sections is unchanged, each section keeps
+//   its history so that live coefficient updates do not click; otherwise
+//   all sections restart from rest.
+// ---------------------------------------------------------------------------
+
 #include "dsp/cascade.h"
 
+#include <algorithm>
+#include <cassert>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 namespace dsp {
 
+namespace {
+
+// Width of one SOS row: [b0, b1, b2, a0, a1, a2].
+constexpr std::size_t SOS_ROW_SIZE = 6;
+
+// Rejects malformed matrices before any state is modified.
+void validate_sos_shape(std::size_t coefficient_count, std::size_t capacity) {
+  if (coefficient_count % SOS_ROW_SIZE != 0) {
+    throw std::invalid_argument("Flat SOS matrix size must be a multiple of " +
+                                std::to_string(SOS_ROW_SIZE) + ".");
+  }
+  if (coefficient_count / SOS_ROW_SIZE > capacity) {
+    throw std::invalid_argument("SOS matrix exceeds the cascade capacity of " +
+                                std::to_string(capacity) + " sections.");
+  }
+}
+
+// Returns every given section to rest (zero state, coefficients kept).
+template <SampleConcept SampleType>
+void reset_sections(std::span<biquad<SampleType>> sections) {
+  for (auto& section : sections) {
+    section.reset();
+  }
+}
+
+// Copies a non-empty block; tolerates source and target being the same
+// buffer (memmove is defined for overlapping ranges, memcpy is not).
+template <SampleConcept SampleType>
+void copy_block(std::span<const SampleType> source,
+                std::span<SampleType> target) noexcept {
+  if (source.data() != target.data()) {
+    std::memmove(target.data(), source.data(), source.size_bytes());
+  }
+}
+
+}  // namespace
+
 template <SampleConcept SampleType>
 void cascade<SampleType>::prepare(std::size_t sample_rate,
-                                  [[maybe_unused]] std::size_t max_block_size) {
+                                  std::size_t max_block_size) {
   sample_rate_ = sample_rate;
-  reset();
+  // biquad::prepare() also resets the section state, so no extra reset().
+  for (auto& section : sections_) {
+    section.prepare(sample_rate, max_block_size);
+  }
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::reset() {
-  // Reset filter states.
+  reset_sections<SampleType>(sections_);
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::set_coefficients(
     std::span<const SampleType> sos_matrix) {
-  constexpr std::size_t SOS_ROW_SIZE = 6;
+  validate_sos_shape(sos_matrix.size(), sections_.size());
+  const std::size_t stages = sos_matrix.size() / SOS_ROW_SIZE;
 
-  if (sos_matrix.size() % SOS_ROW_SIZE != 0) {
-    throw std::invalid_argument(
-        "Flat SOS matrix size must be a multiple of 6.");
+  // Staged load: if a biquad rejects its row (e.g. a0 == 0) the exception
+  // propagates here and the live sections remain untouched.
+  auto staged = sections_;
+  for (std::size_t row = 0; row < stages; ++row) {
+    staged.at(row).set_coefficients(
+        sos_matrix.subspan(row * SOS_ROW_SIZE, SOS_ROW_SIZE));
+  }
+  if (stages != num_stages_) {
+    reset_sections<SampleType>(staged);
   }
 
-  num_stages_ = sos_matrix.size() / SOS_ROW_SIZE;
+  sections_ = staged;
+  num_stages_ = stages;
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::process(std::span<const SampleType> in,
                                   std::span<SampleType> out) {
-  // To be implemented: fallback passthrough.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  assert(in.size() == out.size());
+  // Never touch memory past the shorter span, even when NDEBUG removes the
+  // assertion above.
+  const std::size_t frames = std::min(in.size(), out.size());
+  if (frames == 0) {
+    return;
+  }
+  const auto source = in.first(frames);
+  const auto target = out.first(frames);
+
+  // Only the first num_stages_ sections take part in the chain.
+  const auto sections =
+      std::span<biquad<SampleType>>(sections_).first(num_stages_);
+  if (sections.empty()) {
+    copy_block(source, target);
+    return;
+  }
+
+  sections.front().process(source, target);
+  for (auto& section : sections.subspan(1)) {
+    section.process(target, target);
+  }
 }
 
 // ---------------------------------------------------------------------------
