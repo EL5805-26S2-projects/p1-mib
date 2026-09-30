@@ -44,9 +44,13 @@
 #define DELAY_LINE_H
 
 #include <atomic>
-#include <vector>
+#include <cstddef>
+#include <cstdint>
+#include <span>
 
 #include "core/audio_processor.h"
+#include "core/audio_types.h"
+#include "core/prealloc_ringbuffer.h"
 
 namespace dsp {
 
@@ -62,9 +66,84 @@ static constexpr float DELAY_ALPHA_MAX = 0.99f;
 /// Minimum feedback coefficient.
 static constexpr float DELAY_ALPHA_MIN = 0.0f;
 
+/// Delay used until the GUI sends its first update, in milliseconds.
+static constexpr float DELAY_DEFAULT_MS = 250.0f;
+
+/// Feedback used until the GUI sends its first update; audible by design.
+static constexpr float DELAY_ALPHA_DEFAULT = 0.5f;
+
+/**
+ * @brief Operating mode of the delay line.
+ *
+ * The enumerator order matches the mode selector of the GUI.
+ */
+enum class delay_mode : std::uint8_t {
+  /// IIR echo: y[n] = beta x[n] + alpha y[n - tau], beta = 1 - alpha.
+  /// Default mode; beta keeps the DC gain at exactly 1 (0 dB).
+  echo_iir,
+  /// FIR bounce: y[n] = x[n] + alpha x[n - tau], no feedback.
+  bounce_fir,
+};
+
+namespace detail {
+
+/**
+ * @class delay_history
+ * @brief Input and output histories of a delay line.
+ *
+ * Wraps two @c prealloc_ringbuffer instances that are always written
+ * together, one sample at a time: past inputs x[n] (FIR mode) and past
+ * outputs y[n] (IIR mode).  Keeping both up to date lets the mode change
+ * at any time with a valid history.
+ *
+ * Memory is reserved only in allocate().  clear() is O(1): instead of
+ * zeroing the buffers it forgets how many samples are valid, and reads
+ * beyond that count return silence.  Every other member is real-time safe.
+ */
+template <SampleConcept SampleType>
+class delay_history {
+ public:
+  /// Reserves room for @p capacity samples per history (non-real-time).
+  void allocate(std::size_t capacity);
+
+  /// Forgets the whole history; subsequent reads return silence.
+  void clear() noexcept;
+
+  /// Largest delay, in samples, that can be read.
+  [[nodiscard]] auto capacity() const noexcept -> std::size_t;
+
+  /// Input written @p delay samples ago (0 if unknown), 1 <= delay.
+  [[nodiscard]] auto delayed_input(std::size_t delay) const noexcept
+      -> SampleType;
+
+  /// Output written @p delay samples ago (0 if unknown), 1 <= delay.
+  [[nodiscard]] auto delayed_output(std::size_t delay) const noexcept
+      -> SampleType;
+
+  /// Appends the current input and output samples.
+  void push(SampleType input, SampleType output) noexcept;
+
+ private:
+  [[nodiscard]] auto read(const prealloc_ringbuffer<SampleType>& history,
+                          std::size_t delay) const noexcept -> SampleType;
+
+  prealloc_ringbuffer<SampleType> inputs_;
+  prealloc_ringbuffer<SampleType> outputs_;
+  // Samples written since the last clear() (invariant: <= capacity()).
+  std::size_t valid_{0};
+};
+
+}  // namespace detail
+
 /**
  * @class delay_line
- * @brief Time-delay audio processor skeleton.
+ * @brief Echo (IIR) and bounce (FIR) time-delay effect.
+ *
+ * Parameters (delay, alpha, mode, enabled) are atomics written by the GUI
+ * thread and read once per block by the audio thread.  While disabled the
+ * stage is a passthrough and its histories stay frozen; when it is enabled
+ * again the audio thread clears them before the first processed block, so
+ * no stale echo from before the bypass is heard.
  */
 template <SampleConcept SampleType>
 class delay_line final : public audio_processor<SampleType> {
@@ -100,15 +179,38 @@ class delay_line final : public audio_processor<SampleType> {
     return enabled_.load(std::memory_order_relaxed);
   }
 
+  /**
+   * @brief Selects the echo (IIR) or bounce (FIR) mode.  Thread-safe.
+   *
+   * Takes effect from the next processed block; the history is kept.
+   */
+  void set_mode(delay_mode mode) noexcept {
+    mode_.store(mode, std::memory_order_relaxed);
+  }
+
+  /** @brief Returns the current operating mode. */
+  [[nodiscard]] auto mode() const noexcept -> delay_mode {
+    return mode_.load(std::memory_order_relaxed);
+  }
+
  protected:
   /// Configures internal buffers using base stream geometry.
   void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
 
  private:
-  // TODO: Define buffer structures and tracking indices.
-  std::atomic<float> delay_ms_{250.0f};
-  std::atomic<float> alpha_{0.5f};
+  /// Applies the active mode to a non-empty block (audio thread only).
+  void render_block(std::span<const SampleType> source,
+                    std::span<SampleType> target);
+
+  // Parameters shared with the GUI thread.
+  std::atomic<float> delay_ms_{DELAY_DEFAULT_MS};
+  std::atomic<float> alpha_{DELAY_ALPHA_DEFAULT};
   std::atomic<bool> enabled_{false};
+  std::atomic<delay_mode> mode_{delay_mode::echo_iir};
+
+  // Audio-thread state.
+  detail::delay_history<SampleType> history_;
+  bool was_enabled_{false};  // enabled during the previous block?
 };
 
 }  // namespace dsp
