@@ -137,6 +137,12 @@ class pitch_detector final : public audio_processor<SampleType> {
   /// Check whether the analysis window has sufficient signal level.
   [[nodiscard]] bool has_signal() const noexcept;
 
+  /// Compute squared differences using a fixed comparison length.
+  void compute_difference() noexcept;
+
+  /// Normalize differences using their cumulative mean.
+  void normalize_difference() noexcept;
+
   /// Check signal presence and publish the analysis result.
   void analyze_window() noexcept;
 

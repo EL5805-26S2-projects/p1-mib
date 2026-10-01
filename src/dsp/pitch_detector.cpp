@@ -171,13 +171,65 @@ bool pitch_detector<SampleType>::has_signal() const noexcept {
 }
 
 template <SampleConcept SampleType>
+void pitch_detector<SampleType>::compute_difference() noexcept {
+  const std::size_t max_lag = max_period_ + 1;
+
+  assert(analysis_window_.size() > max_lag);
+  assert(difference_.size() == max_lag + 1);
+
+  const std::size_t comparison_size =
+      analysis_window_.size() - max_lag;
+
+  difference_[0] = 0.0f;
+
+  for (std::size_t tau = 1; tau <= max_lag; ++tau) {
+    double sum_squares = 0.0;
+
+    for (std::size_t j = 0; j < comparison_size; ++j) {
+      const double delta =
+          static_cast<double>(analysis_window_[j]) -
+          static_cast<double>(analysis_window_[j + tau]);
+
+      sum_squares += delta * delta;
+    }
+
+    difference_[tau] = static_cast<float>(sum_squares);
+  }
+}
+
+template <SampleConcept SampleType>
+void pitch_detector<SampleType>::normalize_difference() noexcept {
+  assert(!difference_.empty());
+  assert(normalized_difference_.size() == difference_.size());
+
+  normalized_difference_[0] = 1.0f;
+  double cumulative_sum = 0.0;
+
+  for (std::size_t tau = 1; tau < difference_.size(); ++tau) {
+    const double value = static_cast<double>(difference_[tau]);
+    cumulative_sum += value;
+
+    if (cumulative_sum > 0.0 && std::isfinite(cumulative_sum)) {
+      normalized_difference_[tau] = static_cast<float>(
+          value * static_cast<double>(tau) / cumulative_sum);
+    } else {
+      normalized_difference_[tau] = 1.0f;
+    }
+  }
+}
+
+template <SampleConcept SampleType>
 void pitch_detector<SampleType>::analyze_window() noexcept {
   if (!has_signal()) {
     pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
     return;
   }
 
-  // YIN difference, normalization and period estimation will be added here.
+  compute_difference();
+  normalize_difference();
+
+  // Period selection and frequency estimation 
+  pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------------------
