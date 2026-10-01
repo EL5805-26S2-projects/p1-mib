@@ -125,6 +125,9 @@ class pitch_detector final : public audio_processor<SampleType> {
   /// Minimum mean square
   static constexpr double MIN_SIGNAL_MEAN_SQUARE = 1.0e-6;
 
+  /// Maximum normalized difference accepted for a period candidate.
+  static constexpr float YIN_THRESHOLD = 0.1f;
+
   /// Reset circular-buffer positions without reallocating or clearing storage.
   void reset_analysis_state() noexcept;
 
@@ -142,6 +145,15 @@ class pitch_detector final : public audio_processor<SampleType> {
 
   /// Normalize differences using their cumulative mean.
   void normalize_difference() noexcept;
+
+  /// Find the first acceptable local minimum, or return zero.
+  [[nodiscard]] std::size_t select_period() const noexcept;
+
+  /// Refine an integer period using neighboring raw differences.
+  [[nodiscard]] double refine_period(std::size_t period) const noexcept;
+
+  /// Convert an accepted period into a frequency, or return zero.
+  [[nodiscard]] float estimate_pitch() const noexcept;
 
   /// Check signal presence and publish the analysis result.
   void analyze_window() noexcept;

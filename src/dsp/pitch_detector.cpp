@@ -219,6 +219,70 @@ void pitch_detector<SampleType>::normalize_difference() noexcept {
 }
 
 template <SampleConcept SampleType>
+std::size_t pitch_detector<SampleType>::select_period() const noexcept {
+  assert(min_period_ >= 1);
+  assert(normalized_difference_.size() > max_period_ + 1);
+
+  for (std::size_t tau = min_period_; tau <= max_period_; ++tau) {
+    const float left = normalized_difference_[tau - 1];
+    const float center = normalized_difference_[tau];
+    const float right = normalized_difference_[tau + 1];
+
+    if (center < YIN_THRESHOLD && center <= left && center < right) {
+      return tau;
+    }
+  }
+
+  return 0;
+}
+
+template <SampleConcept SampleType>
+double pitch_detector<SampleType>::refine_period(
+    std::size_t period) const noexcept {
+  assert(period > 0);
+  assert(period + 1 < difference_.size());
+
+  const double left = static_cast<double>(difference_[period - 1]);
+  const double center = static_cast<double>(difference_[period]);
+  const double right = static_cast<double>(difference_[period + 1]);
+  const double curvature = left - 2.0 * center + right;
+
+  if (!std::isfinite(curvature) || curvature <= 0.0) {
+    return static_cast<double>(period);
+  }
+
+  const double offset = 0.5 * (left - right) / curvature;
+
+  if (!std::isfinite(offset) || std::abs(offset) > 1.0) {
+    return static_cast<double>(period);
+  }
+
+  return static_cast<double>(period) + offset;
+}
+
+template <SampleConcept SampleType>
+float pitch_detector<SampleType>::estimate_pitch() const noexcept {
+  const std::size_t candidate = select_period();
+  if (candidate == 0) {
+    return PITCH_NOT_DETECTED;
+  }
+
+  const double period = refine_period(candidate);
+  if (!std::isfinite(period) || period <= 0.0) {
+    return PITCH_NOT_DETECTED;
+  }
+
+  const double frequency =
+      static_cast<double>(this->sample_rate()) / period;
+
+  if (!std::isfinite(frequency) || frequency <= 0.0) {
+    return PITCH_NOT_DETECTED;
+  }
+
+  return static_cast<float>(frequency);
+}
+
+template <SampleConcept SampleType>
 void pitch_detector<SampleType>::analyze_window() noexcept {
   if (!has_signal()) {
     pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
@@ -228,8 +292,8 @@ void pitch_detector<SampleType>::analyze_window() noexcept {
   compute_difference();
   normalize_difference();
 
-  // Period selection and frequency estimation 
-  pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
+  const float frequency = estimate_pitch();
+  pitch_hz_.store(frequency, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------------------
