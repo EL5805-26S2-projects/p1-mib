@@ -151,6 +151,35 @@ void pitch_detector<SampleType>::copy_analysis_window() noexcept {
               analysis_window_.data() + first_part_size);
 }
 
+template <SampleConcept SampleType>
+bool pitch_detector<SampleType>::has_signal() const noexcept {
+  if (analysis_window_.empty()) {
+    return false;
+  }
+
+  double sum_squares = 0.0;
+  for (const float sample : analysis_window_) {
+    const double value = static_cast<double>(sample);
+    sum_squares += value * value;
+  }
+
+  const double mean_square =
+      sum_squares / static_cast<double>(analysis_window_.size());
+
+  return std::isfinite(mean_square) &&
+         mean_square >= MIN_SIGNAL_MEAN_SQUARE;
+}
+
+template <SampleConcept SampleType>
+void pitch_detector<SampleType>::analyze_window() noexcept {
+  if (!has_signal()) {
+    pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
+    return;
+  }
+
+  // YIN difference, normalization and period estimation will be added here.
+}
+
 // ---------------------------------------------------------------------------
 // process() — float specialisation
 // ---------------------------------------------------------------------------
@@ -169,9 +198,7 @@ void pitch_detector<float>::process(std::span<const float> in,
     for (const float sample : in) {
       if (append_sample(sample)) {
         copy_analysis_window();
-
-        // Signal presence and YIN estimation will be added here
-        pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
+        analyze_window();
       }
     }
   }

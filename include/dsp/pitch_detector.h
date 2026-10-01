@@ -122,6 +122,9 @@ class pitch_detector final : public audio_processor<SampleType> {
   /// Analyze after advancing one quarter of the window.
   static constexpr std::size_t ANALYSIS_HOP_DIVISOR = 4;
 
+  /// Minimum mean square
+  static constexpr double MIN_SIGNAL_MEAN_SQUARE = 1.0e-6;
+
   /// Reset circular-buffer positions without reallocating or clearing storage.
   void reset_analysis_state() noexcept;
 
@@ -130,6 +133,12 @@ class pitch_detector final : public audio_processor<SampleType> {
 
   /// Copy the circular history into chronological order.
   void copy_analysis_window() noexcept;
+
+  /// Check whether the analysis window has sufficient signal level.
+  [[nodiscard]] bool has_signal() const noexcept;
+
+  /// Check signal presence and publish the analysis result.
+  void analyze_window() noexcept;
 
   /// Integer period search limits, in samples.
   std::size_t min_period_{0};
