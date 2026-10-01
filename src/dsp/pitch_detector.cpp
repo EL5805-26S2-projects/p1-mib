@@ -43,7 +43,11 @@
 
 #include "dsp/pitch_detector.h"
 
+#include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <cstring>
+#include <stdexcept>
 
 namespace dsp {
 
@@ -58,16 +62,44 @@ pitch_detector<SampleType>::pitch_detector() {
 
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::on_prepare(
-    [[maybe_unused]] std::size_t sample_rate,
-    [[maybe_unused]] std::size_t max_block_size) {
-  reset();
+    std::size_t sample_rate, std::size_t max_block_size) {
+  if (sample_rate == 0 || max_block_size == 0) {
+    throw std::invalid_argument("Pitch detector requires nonzero audio geometry");
+  }
 
-  // TODO: setup all internal buffers.
+  const double rate = static_cast<double>(sample_rate);
+
+  min_period_ = std::max(
+      std::size_t{1},
+      static_cast<std::size_t>(std::floor(rate / PITCH_MAX_HZ)));
+  max_period_ =
+      static_cast<std::size_t>(std::ceil(rate / PITCH_MIN_HZ));
+
+  const auto reference_size = static_cast<std::size_t>(
+      std::ceil(rate * REFERENCE_WINDOW_SIZE / REFERENCE_SAMPLE_RATE));
+  const std::size_t window_size =
+      std::max(reference_size, 2 * (max_period_ + 1));
+
+  hop_size_ = std::max(
+      std::size_t{1}, window_size / ANALYSIS_HOP_DIVISOR);
+
+  history_.resize(window_size);
+  analysis_window_.resize(window_size);
+  difference_.resize(max_period_ + 2);
+  normalized_difference_.resize(max_period_ + 2);
+
+  reset();
 }
 
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::reset() {
-  // TODO: clean up all internal buffers
+  std::fill(history_.begin(), history_.end(), 0.0f);
+  std::fill(analysis_window_.begin(), analysis_window_.end(), 0.0f);
+  std::fill(difference_.begin(), difference_.end(), 0.0f);
+  std::fill(normalized_difference_.begin(),
+            normalized_difference_.end(), 1.0f);
+
+  pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------------------
@@ -77,10 +109,18 @@ void pitch_detector<SampleType>::reset() {
 template <>
 void pitch_detector<float>::process(std::span<const float> in,
                                     std::span<float> out) {
-  // Fallback version
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  assert(in.size() == out.size());
 
-  // TODO: the floating point version
+  if (!in.empty() && in.data() != out.data()) {
+    std::memmove(out.data(), in.data(), in.size_bytes());
+  }
+
+  if (!is_enabled()) {
+    pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
+    return;
+  }
+
+  pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------------------

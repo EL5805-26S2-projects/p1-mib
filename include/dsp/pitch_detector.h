@@ -44,7 +44,7 @@
 #define PITCH_DETECTOR_H
 
 #include <atomic>
-#include <cstring>
+#include <cstddef>
 #include <vector>
 
 #include "core/audio_processor.h"
@@ -89,7 +89,11 @@ class pitch_detector final : public audio_processor<SampleType> {
    * uses @c std::memory_order_acquire.
    */
   [[nodiscard]] float get_pitch_hz() const noexcept {
-    return 0.0f;
+    if (!is_enabled()) {
+      return PITCH_NOT_DETECTED;
+    }
+
+    return pitch_hz_.load(std::memory_order_acquire);
   }
 
   /**
@@ -111,13 +115,34 @@ class pitch_detector final : public audio_processor<SampleType> {
   void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
 
  private:
-  // TODO: Declare analysis window or state variables.
+  /// Initial analysis geometry: 2048 samples at 48 kHz.
+  static constexpr std::size_t REFERENCE_WINDOW_SIZE = 2048;
+  static constexpr double REFERENCE_SAMPLE_RATE = 48000.0;
 
-  /// Bypass flag.
-  ///
-  /// Defaults to FALSE — process() performs no estimation until the
-  /// student implements autocorrelation or AMDF.  While disabled,
-  /// get_pitch_hz() returns PITCH_NOT_DETECTED.
+  /// Analyze after advancing one quarter of the window.
+  static constexpr std::size_t ANALYSIS_HOP_DIVISOR = 4;
+
+  /// Integer period search limits, in samples.
+  std::size_t min_period_{0};
+  std::size_t max_period_{0};
+
+  /// Number of new samples between consecutive analyses.
+  std::size_t hop_size_{0};
+
+  /// Recent input samples; managed as a circular buffer in the next commit.
+  std::vector<float> history_;
+
+  /// Chronologically ordered samples for one analysis.
+  std::vector<float> analysis_window_;
+
+  /// Raw squared differences and cumulative mean normalized differences.
+  std::vector<float> difference_;
+  std::vector<float> normalized_difference_;
+
+  /// Most recently published fundamental frequency.
+  std::atomic<float> pitch_hz_{PITCH_NOT_DETECTED};
+
+  /// Detection is disabled until explicitly enabled.
   std::atomic<bool> enabled_{false};
 };
 
