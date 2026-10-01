@@ -93,6 +93,8 @@ void pitch_detector<SampleType>::on_prepare(
 
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::reset() {
+  reset_analysis_state();
+
   std::fill(history_.begin(), history_.end(), 0.0f);
   std::fill(analysis_window_.begin(), analysis_window_.end(), 0.0f);
   std::fill(difference_.begin(), difference_.end(), 0.0f);
@@ -100,6 +102,53 @@ void pitch_detector<SampleType>::reset() {
             normalized_difference_.end(), 1.0f);
 
   pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
+}
+
+template <SampleConcept SampleType>
+void pitch_detector<SampleType>::reset_analysis_state() noexcept {
+  write_position_ = 0;
+  samples_collected_ = 0;
+  samples_since_analysis_ = 0;
+}
+
+template <SampleConcept SampleType>
+bool pitch_detector<SampleType>::append_sample(float sample) noexcept {
+  assert(!history_.empty());
+
+  history_[write_position_] = sample;
+  ++write_position_;
+
+  if (write_position_ == history_.size()) {
+    write_position_ = 0;
+  }
+
+  if (samples_collected_ < history_.size()) {
+    ++samples_collected_;
+    return samples_collected_ == history_.size();
+  }
+
+  ++samples_since_analysis_;
+  if (samples_since_analysis_ < hop_size_) {
+    return false;
+  }
+
+  samples_since_analysis_ = 0;
+  return true;
+}
+
+template <SampleConcept SampleType>
+void pitch_detector<SampleType>::copy_analysis_window() noexcept {
+  assert(samples_collected_ == history_.size());
+  assert(analysis_window_.size() == history_.size());
+
+  const std::size_t first_part_size =
+      history_.size() - write_position_;
+
+  std::copy_n(history_.data() + write_position_,
+              first_part_size, analysis_window_.data());
+
+  std::copy_n(history_.data(), write_position_,
+              analysis_window_.data() + first_part_size);
 }
 
 // ---------------------------------------------------------------------------
@@ -111,16 +160,25 @@ void pitch_detector<float>::process(std::span<const float> in,
                                     std::span<float> out) {
   assert(in.size() == out.size());
 
+  if (!is_enabled()) {
+    reset_analysis_state();
+    pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
+  } else {
+    assert(!history_.empty());
+
+    for (const float sample : in) {
+      if (append_sample(sample)) {
+        copy_analysis_window();
+
+        // Signal presence and YIN estimation will be added here
+        pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
+      }
+    }
+  }
+
   if (!in.empty() && in.data() != out.data()) {
     std::memmove(out.data(), in.data(), in.size_bytes());
   }
-
-  if (!is_enabled()) {
-    pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
-    return;
-  }
-
-  pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------------------

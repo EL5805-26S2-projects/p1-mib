@@ -122,12 +122,30 @@ class pitch_detector final : public audio_processor<SampleType> {
   /// Analyze after advancing one quarter of the window.
   static constexpr std::size_t ANALYSIS_HOP_DIVISOR = 4;
 
+  /// Reset circular-buffer positions without reallocating or clearing storage.
+  void reset_analysis_state() noexcept;
+
+  /// Store one sample and report whether an analysis window is ready.
+  [[nodiscard]] bool append_sample(float sample) noexcept;
+
+  /// Copy the circular history into chronological order.
+  void copy_analysis_window() noexcept;
+
   /// Integer period search limits, in samples.
   std::size_t min_period_{0};
   std::size_t max_period_{0};
 
   /// Number of new samples between consecutive analyses.
   std::size_t hop_size_{0};
+
+  /// Position where the next incoming sample will be written.
+  std::size_t write_position_{0};
+
+  /// Number of valid samples stored, capped at the history size.
+  std::size_t samples_collected_{0};
+
+  /// New samples received since the previous analysis window.
+  std::size_t samples_since_analysis_{0};
 
   /// Recent input samples; managed as a circular buffer in the next commit.
   std::vector<float> history_;
