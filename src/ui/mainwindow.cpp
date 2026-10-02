@@ -51,11 +51,60 @@
 #include <iostream>
 #include <utility>
 
+#include <array>
+#include <cmath>
+
 #include "ui_mainwindow.h"
 
 // Volume slider range: [-30, +12] dB mapped from integer [-30, 12].
 // The slider step is 1 dB.
 static constexpr float VOLUME_SLIDER_SCALE = 1.0f;
+
+namespace {
+
+constexpr double REFERENCE_NOTE_HZ = 440.0;
+constexpr int REFERENCE_NOTE_NUMBER = 69;
+constexpr int NOTES_PER_OCTAVE = 12;
+constexpr double CENTS_PER_OCTAVE = 1200.0;
+
+constexpr std::array<const char*, NOTES_PER_OCTAVE> NOTE_NAMES{
+    "C", "C#", "D", "D#", "E", "F",
+    "F#", "G", "G#", "A", "A#", "B"};
+
+QString format_pitch_note(float frequency) {
+  const double note_position =
+      REFERENCE_NOTE_NUMBER +
+      NOTES_PER_OCTAVE *
+          std::log2(static_cast<double>(frequency) / REFERENCE_NOTE_HZ);
+
+  const int nearest_note = static_cast<int>(std::round(note_position));
+  const int note_index =
+      ((nearest_note % NOTES_PER_OCTAVE) + NOTES_PER_OCTAVE) %
+      NOTES_PER_OCTAVE;
+  const int octave =
+      (nearest_note - note_index) / NOTES_PER_OCTAVE - 1;
+
+  const double note_frequency =
+      REFERENCE_NOTE_HZ *
+      std::exp2(static_cast<double>(nearest_note - REFERENCE_NOTE_NUMBER) /
+                NOTES_PER_OCTAVE);
+
+  const double cents =
+      CENTS_PER_OCTAVE *
+      std::log2(static_cast<double>(frequency) / note_frequency);
+
+  const double rounded_cents = std::round(cents * 10.0) / 10.0;
+  const QString sign =
+      rounded_cents < 0.0 ? QStringLiteral("-") : QStringLiteral("+");
+
+  return QStringLiteral("%1%2 | %3%4 cents")
+      .arg(QString::fromLatin1(NOTE_NAMES[note_index]))
+      .arg(octave)
+      .arg(sign)
+      .arg(std::abs(rounded_cents), 0, 'f', 1);
+}
+
+}
 
 MainWindow::MainWindow(std::string_view backend_name,
                        std::size_t sample_rate,
@@ -343,14 +392,19 @@ void MainWindow::update_current_file_display() {
 }
 
 void MainWindow::update_pitch_display() {
-  if (!pitch_)
+  const float frequency =
+      pitch_ ? pitch_->get_pitch_hz() : dsp::PITCH_NOT_DETECTED;
+
+  if (!std::isfinite(frequency) || frequency <= 0.0f) {
+    ui->pitchValueLabel->setText(QStringLiteral("-- Hz"));
+    ui->pitchNoteLabel->setText(
+        QStringLiteral("Note: -- | Cents: --"));
     return;
-  const float f0 = pitch_->get_pitch_hz();
-  if (f0 > 0.0f) {
-    ui->pitchValueLabel->setText(QString::number(f0, 'f', 1) + " Hz");
-  } else {
-    ui->pitchValueLabel->setText("-- Hz");
   }
+
+  ui->pitchValueLabel->setText(
+      QString::number(frequency, 'f', 1) + QStringLiteral(" Hz"));
+  ui->pitchNoteLabel->setText(format_pitch_note(frequency));
 }
 
 void MainWindow::check_backend_alive() {

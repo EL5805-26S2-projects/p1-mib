@@ -354,6 +354,13 @@
          </property>
         </widget>
        </item>
+       <item>
+        <widget class="QLabel" name="pitchNoteLabel">
+         <property name="text">
+          <string>Note: -- | Cents: --</string>
+         </property>
+        </widget>
+       </item>
       </layout>
      </widget>
     </item>
