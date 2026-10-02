@@ -219,6 +219,14 @@ if gbench.found()
     include_directories : inc,
     dependencies        : [gbench, sndfile] + backend_deps,
   )
+    executable('bm_pitch_detector',
+    sources : [
+      'src/dsp/pitch_detector.cpp',
+      'benchmarks/bm_pitch_detector.cpp',
+    ],
+    include_directories : inc,
+    dependencies        : [gbench],
+  )
 endif
 
 # ---------------------------------------------------------------------------

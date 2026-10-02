@@ -8,6 +8,9 @@
 #include <numbers>
 #include <span>
 #include <vector>
+#include <limits>
+#include <random>
+#include <string>
 
 #include "dsp/pitch_detector.h"
 
@@ -19,7 +22,7 @@ constexpr std::size_t SIGNAL_SIZE = 8192;
 constexpr float SIGNAL_AMPLITUDE = 0.5f;
 constexpr double MAX_ERROR_CENTS = 5.0;
 
-std::vector<float> make_sine(double frequency) {
+std::vector<float> make_sine(double frequency, double phase = 0.0) {
   std::vector<float> signal(SIGNAL_SIZE);
 
   const double phase_step =
@@ -29,10 +32,36 @@ std::vector<float> make_sine(double frequency) {
   for (std::size_t n = 0; n < signal.size(); ++n) {
     signal[n] = static_cast<float>(
         SIGNAL_AMPLITUDE *
-        std::sin(phase_step * static_cast<double>(n)));
+        std::sin(phase_step * static_cast<double>(n) + phase));
   }
 
   return signal;
+}
+
+void add_noise(std::vector<float>& signal, double snr_db,
+               unsigned int seed) {
+  std::mt19937 generator(seed);
+  std::normal_distribution<double> distribution(0.0, 1.0);
+  std::vector<double> noise(signal.size());
+
+  double signal_energy = 0.0;
+  double noise_energy = 0.0;
+
+  for (std::size_t i = 0; i < signal.size(); ++i) {
+    const double sample = static_cast<double>(signal[i]);
+    noise[i] = distribution(generator);
+    signal_energy += sample * sample;
+    noise_energy += noise[i] * noise[i];
+  }
+
+  const double power_ratio = std::pow(10.0, snr_db / 10.0);
+  const double scale =
+      std::sqrt(signal_energy / (noise_energy * power_ratio));
+
+  for (std::size_t i = 0; i < signal.size(); ++i) {
+    signal[i] = static_cast<float>(
+        static_cast<double>(signal[i]) + scale * noise[i]);
+  }
 }
 
 void process_blocks(dsp::pitch_detector<float>& detector,
@@ -63,6 +92,95 @@ void expect_pitch_near(float measured, double expected) {
   EXPECT_LT(std::abs(error_cents), MAX_ERROR_CENTS)
       << "Expected: " << expected << " Hz, measured: "
       << measured << " Hz, error: " << error_cents << " cents";
+}
+
+struct PitchQuality {
+  double worst_error_cents{0.0};
+  std::size_t missing_estimates{0};
+  std::size_t checked_estimates{0};
+};
+
+PitchQuality measure_quality(std::span<const float> input,
+                             double expected) {
+  dsp::pitch_detector<float> detector;
+  detector.prepare(SAMPLE_RATE, BLOCK_SIZE);
+  detector.set_enabled(true);
+  std::vector<float> output(BLOCK_SIZE);
+  PitchQuality result;
+
+  constexpr std::size_t evaluation_start = SIGNAL_SIZE / 2;
+
+  for (std::size_t offset = 0; offset < input.size();) {
+    const std::size_t count =
+        std::min(BLOCK_SIZE, input.size() - offset);
+    detector.process(input.subspan(offset, count),
+                     std::span<float>(output).first(count));
+    offset += count;
+
+    if (offset < evaluation_start) {
+      continue;
+    }
+
+    ++result.checked_estimates;
+    const float measured = detector.get_pitch_hz();
+
+    if (!std::isfinite(measured) || measured <= 0.0f) {
+      ++result.missing_estimates;
+      continue;
+    }
+
+    const double error =
+        1200.0 * std::log2(static_cast<double>(measured) / expected);
+    result.worst_error_cents =
+        std::max(result.worst_error_cents, std::abs(error));
+  }
+
+  return result;
+}
+
+struct PitchLatency {
+  double first_detection_ms{std::numeric_limits<double>::infinity()};
+  double first_accurate_ms{std::numeric_limits<double>::infinity()};
+};
+
+PitchLatency measure_latency(double frequency, std::size_t block_size,
+                             std::size_t onset) {
+  const auto tone = make_sine(frequency);
+  std::vector<float> input(onset + tone.size(), 0.0f);
+  std::copy(tone.begin(), tone.end(), input.data() + onset);
+  std::vector<float> output(block_size);
+  dsp::pitch_detector<float> detector;
+  detector.prepare(SAMPLE_RATE, block_size);
+  detector.set_enabled(true);
+  PitchLatency result;
+
+  for (std::size_t offset = 0; offset < input.size();) {
+    const std::size_t count =
+        std::min(block_size, input.size() - offset);
+    detector.process(std::span<const float>(input).subspan(offset, count),
+                     std::span<float>(output).first(count));
+    offset += count;
+
+    const float measured = detector.get_pitch_hz();
+    if (offset <= onset || !std::isfinite(measured) || measured <= 0.0f) {
+      continue;
+    }
+
+    const double elapsed_ms =
+        1000.0 * static_cast<double>(offset - onset) / SAMPLE_RATE;
+    if (!std::isfinite(result.first_detection_ms)) {
+      result.first_detection_ms = elapsed_ms;
+    }
+
+    const double error =
+        1200.0 * std::log2(static_cast<double>(measured) / frequency);
+    if (std::abs(error) < MAX_ERROR_CENTS) {
+      result.first_accurate_ms = elapsed_ms;
+      return result;
+    }
+  }
+
+  return result;
 }
 
 class PitchDetectorTest : public ::testing::Test {
@@ -245,6 +363,89 @@ TEST_F(PitchDetectorTest, DisableAndReenableStartsWithFreshHistory) {
 
   feed(tone);
   expect_pitch_near(detector_.get_pitch_hz(), 440.0);
+}
+
+TEST(PitchDetectorQuality, EstimatesNoisySinesWithinFiveCents) {
+  const std::array<double, 10> frequencies{
+      60.0, 61.0, 73.4, 110.0, 220.0,
+      440.0, 659.25, 880.0, 997.0, 1000.0};
+  const std::array<double, 2> snr_values{20.1, 30.0};
+
+  double worst_error = 0.0;
+  std::size_t missing = 0;
+
+  for (const double frequency : frequencies) {
+    for (const double snr : snr_values) {
+      for (unsigned int seed = 1; seed <= 3; ++seed) {
+        SCOPED_TRACE(::testing::Message()
+                     << "frequency=" << frequency
+                     << ", SNR=" << snr << ", seed=" << seed);
+
+        auto signal = make_sine(frequency, 0.7 * seed);
+        add_noise(signal, snr, seed);
+        const auto result = measure_quality(signal, frequency);
+
+        EXPECT_GT(result.checked_estimates, 0u);
+        EXPECT_EQ(result.missing_estimates, 0u);
+        EXPECT_LT(result.worst_error_cents, MAX_ERROR_CENTS);
+
+        worst_error = std::max(worst_error, result.worst_error_cents);
+        missing += result.missing_estimates;
+      }
+    }
+  }
+
+  RecordProperty("worst_error_cents", std::to_string(worst_error));
+  RecordProperty("missing_estimates", std::to_string(missing));
+}
+
+TEST(PitchDetectorQuality, FirstAccurateEstimateBefore100msOfAudio) {
+  const std::array<double, 3> frequencies{60.0, 440.0, 1000.0};
+  const std::array<std::size_t, 3> block_sizes{64, 256, 1024};
+  const std::array<std::size_t, 2> onsets{0, 4233};
+
+  double worst_detection = 0.0;
+  double worst_accurate = 0.0;
+
+  for (const double frequency : frequencies) {
+    for (const std::size_t block_size : block_sizes) {
+      for (const std::size_t onset : onsets) {
+        SCOPED_TRACE(::testing::Message()
+                     << "frequency=" << frequency
+                     << ", block=" << block_size << ", onset=" << onset);
+
+        const auto result = measure_latency(frequency, block_size, onset);
+        EXPECT_TRUE(std::isfinite(result.first_detection_ms));
+        EXPECT_LT(result.first_accurate_ms, 100.0);
+
+        worst_detection =
+            std::max(worst_detection, result.first_detection_ms);
+        worst_accurate =
+            std::max(worst_accurate, result.first_accurate_ms);
+      }
+    }
+  }
+
+  RecordProperty("first_detection_ms", std::to_string(worst_detection));
+  RecordProperty("first_accurate_ms", std::to_string(worst_accurate));
+}
+
+TEST_F(PitchDetectorTest, RecordsOutOfRangeBehavior) {
+  for (const double frequency : {20.0, 1500.0}) {
+    SCOPED_TRACE(frequency);
+    detector_.reset();
+
+    const auto signal = make_sine(frequency);
+    feed(signal);
+
+    const float measured = detector_.get_pitch_hz();
+    EXPECT_TRUE(std::isfinite(measured));
+    EXPECT_GE(measured, 0.0f);
+
+    const std::string key =
+        frequency == 20.0 ? "input_20_hz" : "input_1500_hz";
+    RecordProperty(key, std::to_string(measured));
+  }
 }
 
 }  // namespace
