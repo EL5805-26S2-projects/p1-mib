@@ -49,7 +49,47 @@
 #include <cstring>
 #include <stdexcept>
 
+#include <immintrin.h>
+
 namespace dsp {
+
+namespace {
+
+/// Sum squared differences using double-precision SIMD accumulators.
+/// Requires AVX2 support on the execution target.
+[[gnu::target("avx2")]]
+double squared_difference_avx2(const float* first, const float* second, std::size_t count) noexcept {
+  constexpr std::size_t group_size = 8;
+  const std::size_t vector_end = count - count % group_size;
+  __m256d sum0 = _mm256_setzero_pd();
+  __m256d sum1 = _mm256_setzero_pd();
+  std::size_t j = 0;
+
+  for (; j < vector_end; j += group_size) {
+    const __m256d first0 = _mm256_cvtps_pd(_mm_loadu_ps(first + j));
+    const __m256d second0 = _mm256_cvtps_pd(_mm_loadu_ps(second + j));
+    const __m256d first1 = _mm256_cvtps_pd(_mm_loadu_ps(first + j + 4));
+    const __m256d second1 = _mm256_cvtps_pd(_mm_loadu_ps(second + j + 4));
+    const __m256d delta0 = _mm256_sub_pd(first0, second0);
+    const __m256d delta1 = _mm256_sub_pd(first1, second1);
+    sum0 = _mm256_add_pd(sum0, _mm256_mul_pd(delta0, delta0));
+    sum1 = _mm256_add_pd(sum1, _mm256_mul_pd(delta1, delta1));
+  }
+
+  double lanes[4];
+  _mm256_storeu_pd(lanes, _mm256_add_pd(sum0, sum1));
+  double sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+
+  for (; j < count; ++j) {
+    const double delta =
+        static_cast<double>(first[j]) - static_cast<double>(second[j]);
+    sum += delta * delta;
+  }
+
+  return sum;
+}
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Lifecycle — generic across both sample types
@@ -205,19 +245,12 @@ void pitch_detector<SampleType>::compute_difference() noexcept {
   assert(difference_.size() == max_lag + 1);
 
   const std::size_t comparison_size = smoothed_window_.size() - max_lag;
+  const float* const samples = smoothed_window_.data();
 
   difference_[0] = 0.0f;
 
   for (std::size_t tau = 1; tau <= max_lag; ++tau) {
-    double sum_squares = 0.0;
-
-    for (std::size_t j = 0; j < comparison_size; ++j) {
-      const double delta =
-          static_cast<double>(smoothed_window_[j]) - static_cast<double>(smoothed_window_[j + tau]);
-
-      sum_squares += delta * delta;
-    }
-
+    const double sum_squares = squared_difference_avx2(samples, samples + tau, comparison_size);
     difference_[tau] = static_cast<float>(sum_squares);
   }
 }
