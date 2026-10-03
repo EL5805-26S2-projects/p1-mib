@@ -115,6 +115,10 @@ class pitch_detector final : public audio_processor<SampleType> {
   void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
 
  private:
+
+   /// Allow offline tests to inspect YIN intermediate results.
+  friend struct pitch_detector_test_access;
+  
   /// Initial analysis geometry: 2048 samples at 48 kHz.
   static constexpr std::size_t REFERENCE_WINDOW_SIZE = 2048;
   static constexpr double REFERENCE_SAMPLE_RATE = 48000.0;

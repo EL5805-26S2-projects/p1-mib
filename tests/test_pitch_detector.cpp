@@ -12,7 +12,45 @@
 #include <random>
 #include <string>
 
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+
 #include "dsp/pitch_detector.h"
+
+namespace dsp {
+
+struct pitch_detector_test_access {
+  struct Snapshot {
+    std::vector<float> window;
+    std::vector<float> difference;
+    std::vector<float> normalized;
+    std::size_t min_period;
+    std::size_t max_period;
+    std::size_t selected_period;
+    double refined_period;
+  };
+
+  static Snapshot capture(const pitch_detector<float>& detector) {
+    const std::size_t selected =
+        detector.has_signal() ? detector.select_period() : 0;
+
+    const double refined =
+        selected == 0 ? 0.0 : detector.refine_period(selected);
+
+    return {
+        detector.analysis_window_,
+        detector.difference_,
+        detector.normalized_difference_,
+        detector.min_period_,
+        detector.max_period_,
+        selected,
+        refined,
+    };
+  }
+};
+
+}  // namespace dsp
 
 namespace {
 
@@ -446,6 +484,164 @@ TEST_F(PitchDetectorTest, RecordsOutOfRangeBehavior) {
         frequency == 20.0 ? "input_20_hz" : "input_1500_hz";
     RecordProperty(key, std::to_string(measured));
   }
+}
+
+using PitchSnapshot = dsp::pitch_detector_test_access::Snapshot;
+
+struct PitchDiagnosticCase {
+  double frequency;
+  double snr_db;
+  unsigned int seed;
+};
+
+double measure_snr(std::span<const float> clean,
+                   std::span<const float> noisy) {
+  double signal_energy = 0.0;
+  double noise_energy = 0.0;
+
+  for (std::size_t i = 0; i < clean.size(); ++i) {
+    const double signal = static_cast<double>(clean[i]);
+    const double noise = static_cast<double>(noisy[i]) - signal;
+
+    signal_energy += signal * signal;
+    noise_energy += noise * noise;
+  }
+
+  if (noise_energy == 0.0) {
+    return std::numeric_limits<double>::infinity();
+  }
+
+  return 10.0 * std::log10(signal_energy / noise_energy);
+}
+
+std::size_t lowest_near_expected(const PitchSnapshot& snapshot,
+                                double expected_period) {
+  constexpr double relative_radius = 0.05;
+
+  const std::size_t begin = std::max(
+      snapshot.min_period,
+      static_cast<std::size_t>(
+          std::floor(expected_period * (1.0 - relative_radius))));
+
+  const std::size_t end = std::min(
+      snapshot.normalized.size() - 1,
+      static_cast<std::size_t>(
+          std::ceil(expected_period * (1.0 + relative_radius))));
+
+  std::size_t best = begin;
+  for (std::size_t tau = begin + 1; tau <= end; ++tau) {
+    if (snapshot.normalized[tau] < snapshot.normalized[best]) {
+      best = tau;
+    }
+  }
+
+  return best;
+}
+
+void write_diagnostic_curve(std::ostream& output,
+                            const PitchDiagnosticCase& scenario,
+                            std::size_t end_sample,
+                            const PitchSnapshot& snapshot) {
+  for (std::size_t tau = 0; tau < snapshot.difference.size(); ++tau) {
+    output << scenario.frequency << ','
+           << scenario.snr_db << ','
+           << scenario.seed << ','
+           << end_sample << ','
+           << tau << ','
+           << snapshot.difference[tau] << ','
+           << snapshot.normalized[tau] << '\n';
+  }
+}
+
+void run_pitch_diagnostic(const PitchDiagnosticCase& scenario,
+                          std::ostream& summary,
+                          std::ostream& curves) {
+  constexpr std::size_t block_size = 512;
+  const auto clean = make_sine(scenario.frequency, 0.7 * scenario.seed);
+  auto noisy = clean;
+  add_noise(noisy, scenario.snr_db, scenario.seed);
+
+  dsp::pitch_detector<float> detector;
+  detector.prepare(SAMPLE_RATE, block_size);
+  detector.set_enabled(true);
+  std::vector<float> output(block_size);
+
+  for (std::size_t offset = 0; offset < noisy.size(); offset += block_size) {
+    detector.process(
+        std::span<const float>(noisy).subspan(offset, block_size), output);
+    const std::size_t end_sample = offset + block_size;
+    if (end_sample < SIGNAL_SIZE / 2) {
+      continue;
+    }
+
+    const auto snapshot = dsp::pitch_detector_test_access::capture(detector);
+    const auto clean_window = std::span<const float>(clean).subspan(
+        end_sample - snapshot.window.size(), snapshot.window.size());
+    const auto actual_window = std::span<const float>(snapshot.window);
+    const std::size_t comparison_size =
+        snapshot.window.size() - (snapshot.max_period + 1);
+    const double expected_period = SAMPLE_RATE / scenario.frequency;
+    const std::size_t nearby = lowest_near_expected(snapshot, expected_period);
+    const float pitch = detector.get_pitch_hz();
+    const double error = pitch > 0.0f
+        ? 1200.0 * std::log2(static_cast<double>(pitch) / scenario.frequency)
+        : std::numeric_limits<double>::quiet_NaN();
+
+    summary << scenario.frequency << ',' << scenario.snr_db << ','
+            << scenario.seed << ',' << end_sample << ',' << pitch << ','
+            << error << ',' << measure_snr(clean_window, actual_window) << ','
+            << measure_snr(clean_window.first(comparison_size),
+                           actual_window.first(comparison_size)) << ','
+            << expected_period << ',' << snapshot.selected_period << ','
+            << snapshot.refined_period << ',' << nearby << ','
+            << snapshot.normalized[nearby] << '\n';
+
+    write_diagnostic_curve(curves, scenario, end_sample, snapshot);
+  }
+}
+
+TEST(PitchDetectorDiagnostics, DISABLED_ExportNoisyWindows) {
+  const std::array<PitchDiagnosticCase, 6> scenarios{{
+      {60.0, 20.1, 1},
+      {60.0, 30.0, 1},
+      {61.0, 20.1, 3},
+      {73.4, 20.1, 1},
+      {220.0, 20.1, 2},
+      {440.0, 20.1, 1},
+  }};
+
+  const std::filesystem::path directory =
+      "results/pitch/diagnostics";
+  std::filesystem::create_directories(directory);
+
+  std::ofstream summary(directory / "summary.csv");
+  std::ofstream curves(directory / "curves.csv");
+  ASSERT_TRUE(summary.is_open());
+  ASSERT_TRUE(curves.is_open());
+
+  summary << std::setprecision(17);
+  curves << std::setprecision(17);
+
+  summary << "frequency_hz,target_snr_db,seed,end_sample,pitch_hz,"
+             "error_cents,window_snr_db,comparison_snr_db,"
+             "expected_period,selected_period,refined_period,"
+             "lowest_near_expected,lowest_normalized_value\n";
+
+  curves << "frequency_hz,target_snr_db,seed,end_sample,"
+            "tau,difference,normalized_difference\n";
+
+  for (const auto& scenario : scenarios) {
+    SCOPED_TRACE(::testing::Message()
+                 << "frequency=" << scenario.frequency
+                 << ", SNR=" << scenario.snr_db
+                 << ", seed=" << scenario.seed);
+    run_pitch_diagnostic(scenario, summary, curves);
+  }
+
+  summary.flush();
+  curves.flush();
+  ASSERT_TRUE(summary.good());
+  ASSERT_TRUE(curves.good());
 }
 
 }  // namespace
