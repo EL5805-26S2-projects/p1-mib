@@ -68,23 +68,27 @@ void pitch_detector<SampleType>::on_prepare(
   }
 
   const double rate = static_cast<double>(sample_rate);
+  const auto nominal_min_period =
+      static_cast<std::size_t>(std::floor(rate / PITCH_MAX_HZ));
 
-  min_period_ = std::max(
+  min_period_ = nominal_min_period > 1 ? nominal_min_period - 1 : 1;
+  max_period_ = static_cast<std::size_t>(std::ceil(rate / PITCH_MIN_HZ)) + 1;
+
+  smoothing_size_ = std::max(
       std::size_t{1},
-      static_cast<std::size_t>(std::floor(rate / PITCH_MAX_HZ)));
-  max_period_ =
-      static_cast<std::size_t>(std::ceil(rate / PITCH_MIN_HZ));
+      static_cast<std::size_t>(std::floor(rate / (SMOOTHING_FREQUENCY_FACTOR * PITCH_MAX_HZ))));
 
   const auto reference_size = static_cast<std::size_t>(
       std::ceil(rate * REFERENCE_WINDOW_SIZE / REFERENCE_SAMPLE_RATE));
-  const std::size_t window_size =
-      std::max(reference_size, 2 * (max_period_ + 1));
+  const std::size_t minimum_size = 2 * (max_period_ + 1) + smoothing_size_ - 1;
+  const std::size_t window_size = std::max(reference_size, minimum_size);
 
   hop_size_ = std::max(
       std::size_t{1}, window_size / ANALYSIS_HOP_DIVISOR);
 
   history_.resize(window_size);
   analysis_window_.resize(window_size);
+  smoothed_window_.resize(window_size - smoothing_size_ + 1);
   difference_.resize(max_period_ + 2);
   normalized_difference_.resize(max_period_ + 2);
 
@@ -97,6 +101,7 @@ void pitch_detector<SampleType>::reset() {
 
   std::fill(history_.begin(), history_.end(), 0.0f);
   std::fill(analysis_window_.begin(), analysis_window_.end(), 0.0f);
+  std::fill(smoothed_window_.begin(), smoothed_window_.end(), 0.0f);
   std::fill(difference_.begin(), difference_.end(), 0.0f);
   std::fill(normalized_difference_.begin(),
             normalized_difference_.end(), 1.0f);
@@ -171,14 +176,35 @@ bool pitch_detector<SampleType>::has_signal() const noexcept {
 }
 
 template <SampleConcept SampleType>
+void pitch_detector<SampleType>::smooth_analysis_window() noexcept {
+  assert(smoothing_size_ > 0);
+  assert(analysis_window_.size() >= smoothing_size_);
+  assert(smoothed_window_.size() == analysis_window_.size() - smoothing_size_ + 1);
+
+  double sum = 0.0;
+  for (std::size_t k = 0; k < smoothing_size_; ++k) {
+    sum += static_cast<double>(analysis_window_[k]);
+  }
+
+  const double inverse_size = 1.0 / static_cast<double>(smoothing_size_);
+
+  for (std::size_t j = 0; j < smoothed_window_.size(); ++j) {
+    smoothed_window_[j] = static_cast<float>(sum * inverse_size);
+
+    if (j + 1 < smoothed_window_.size()) {
+      sum += static_cast<double>(analysis_window_[j + smoothing_size_]) - static_cast<double>(analysis_window_[j]);
+    }
+  }
+}
+
+template <SampleConcept SampleType>
 void pitch_detector<SampleType>::compute_difference() noexcept {
   const std::size_t max_lag = max_period_ + 1;
 
-  assert(analysis_window_.size() > max_lag);
+  assert(smoothed_window_.size() > max_lag);
   assert(difference_.size() == max_lag + 1);
 
-  const std::size_t comparison_size =
-      analysis_window_.size() - max_lag;
+  const std::size_t comparison_size = smoothed_window_.size() - max_lag;
 
   difference_[0] = 0.0f;
 
@@ -187,8 +213,7 @@ void pitch_detector<SampleType>::compute_difference() noexcept {
 
     for (std::size_t j = 0; j < comparison_size; ++j) {
       const double delta =
-          static_cast<double>(analysis_window_[j]) -
-          static_cast<double>(analysis_window_[j + tau]);
+          static_cast<double>(smoothed_window_[j]) - static_cast<double>(smoothed_window_[j + tau]);
 
       sum_squares += delta * delta;
     }
@@ -224,12 +249,22 @@ std::size_t pitch_detector<SampleType>::select_period() const noexcept {
   assert(normalized_difference_.size() > max_period_ + 1);
 
   for (std::size_t tau = min_period_; tau <= max_period_; ++tau) {
-    const float left = normalized_difference_[tau - 1];
-    const float center = normalized_difference_[tau];
-    const float right = normalized_difference_[tau + 1];
+    if (normalized_difference_[tau] >= YIN_THRESHOLD) {
+      continue;
+    }
 
-    if (center < YIN_THRESHOLD && center <= left && center < right) {
-      return tau;
+    std::size_t best = tau;
+
+    while (tau < max_period_ && normalized_difference_[tau + 1] < YIN_THRESHOLD) {
+      ++tau;
+      if (normalized_difference_[tau] < normalized_difference_[best]) {
+        best = tau;
+      }
+    }
+
+    const float center = normalized_difference_[best];
+    if (center <= normalized_difference_[best - 1] && center < normalized_difference_[best + 1]) {
+      return best;
     }
   }
 
@@ -289,6 +324,7 @@ void pitch_detector<SampleType>::analyze_window() noexcept {
     return;
   }
 
+  smooth_analysis_window();
   compute_difference();
   normalize_difference();
 

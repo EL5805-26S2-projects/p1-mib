@@ -29,6 +29,7 @@ struct pitch_detector_test_access {
     std::size_t max_period;
     std::size_t selected_period;
     double refined_period;
+    std::size_t comparison_size;
   };
 
   static Snapshot capture(const pitch_detector<float>& detector) {
@@ -46,6 +47,7 @@ struct pitch_detector_test_access {
         detector.max_period_,
         selected,
         refined,
+        detector.smoothed_window_.size() - (detector.max_period_ + 1),
     };
   }
 };
@@ -578,8 +580,7 @@ void run_pitch_diagnostic(const PitchDiagnosticCase& scenario,
     const auto clean_window = std::span<const float>(clean).subspan(
         end_sample - snapshot.window.size(), snapshot.window.size());
     const auto actual_window = std::span<const float>(snapshot.window);
-    const std::size_t comparison_size =
-        snapshot.window.size() - (snapshot.max_period + 1);
+    const std::size_t comparison_size = snapshot.comparison_size;
     const double expected_period = SAMPLE_RATE / scenario.frequency;
     const std::size_t nearby = lowest_near_expected(snapshot, expected_period);
     const float pitch = detector.get_pitch_hz();
@@ -623,7 +624,7 @@ TEST(PitchDetectorDiagnostics, DISABLED_ExportNoisyWindows) {
   curves << std::setprecision(17);
 
   summary << "frequency_hz,target_snr_db,seed,end_sample,pitch_hz,"
-             "error_cents,window_snr_db,comparison_snr_db,"
+             "error_cents,window_snr_db,raw_prefix_snr_db,"
              "expected_period,selected_period,refined_period,"
              "lowest_near_expected,lowest_normalized_value\n";
 

@@ -118,7 +118,7 @@ class pitch_detector final : public audio_processor<SampleType> {
 
    /// Allow offline tests to inspect YIN intermediate results.
   friend struct pitch_detector_test_access;
-  
+
   /// Initial analysis geometry: 2048 samples at 48 kHz.
   static constexpr std::size_t REFERENCE_WINDOW_SIZE = 2048;
   static constexpr double REFERENCE_SAMPLE_RATE = 48000.0;
@@ -132,6 +132,9 @@ class pitch_detector final : public audio_processor<SampleType> {
   /// Maximum normalized difference accepted for a period candidate.
   static constexpr float YIN_THRESHOLD = 0.1f;
 
+  /// Average over approximately one quarter of the shortest target period.
+  static constexpr double SMOOTHING_FREQUENCY_FACTOR = 4.0;
+
   /// Reset circular-buffer positions without reallocating or clearing storage.
   void reset_analysis_state() noexcept;
 
@@ -143,6 +146,9 @@ class pitch_detector final : public audio_processor<SampleType> {
 
   /// Check whether the analysis window has sufficient signal level.
   [[nodiscard]] bool has_signal() const noexcept;
+
+  /// Build a smoothed analysis copy using complete averaging groups.
+  void smooth_analysis_window() noexcept;
 
   /// Compute squared differences using a fixed comparison length.
   void compute_difference() noexcept;
@@ -169,6 +175,9 @@ class pitch_detector final : public audio_processor<SampleType> {
   /// Number of new samples between consecutive analyses.
   std::size_t hop_size_{0};
 
+  /// Number of consecutive samples used by the analysis prefilter.
+  std::size_t smoothing_size_{1};
+
   /// Position where the next incoming sample will be written.
   std::size_t write_position_{0};
 
@@ -183,6 +192,9 @@ class pitch_detector final : public audio_processor<SampleType> {
 
   /// Chronologically ordered samples for one analysis.
   std::vector<float> analysis_window_;
+
+  /// Smoothed samples used only by the YIN difference calculation.
+  std::vector<float> smoothed_window_;
 
   /// Raw squared differences and cumulative mean normalized differences.
   std::vector<float> difference_;
