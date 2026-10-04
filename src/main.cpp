@@ -252,7 +252,7 @@ int main(int argc, char* argv[]) {
   // MainWindow::is_alive's Doxygen for why this is a predicate rather
   // than a reference to the engine itself.
   MainWindow w(backend_name, engine->sample_rate(), engine->buffer_size(),
-               source, eq, vol, fx, pitch, probe,
+               source, eq, vol, fx, pitch, synth, probe,
                [eng = engine.get()] { return eng->is_alive(); });
   if (!initial_file.empty()) {
     w.set_file_path(initial_file);

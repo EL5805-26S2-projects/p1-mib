@@ -65,6 +65,7 @@ MainWindow::MainWindow(std::string_view backend_name,
                        std::shared_ptr<dsp::volume<float>> volume,
                        std::shared_ptr<dsp::delay_line<float>> fx,
                        std::shared_ptr<dsp::pitch_detector<float>> pitch,
+                       std::shared_ptr<dsp::tone_synth<float>> synth,
                        std::shared_ptr<dsp::audio_probe<float>> probe,
 		       std::function<bool()> is_alive,
                        QWidget* parent)
@@ -75,6 +76,7 @@ MainWindow::MainWindow(std::string_view backend_name,
       volume_(std::move(volume)),
       fx_(std::move(fx)),
       pitch_(std::move(pitch)),
+      synth_(std::move(synth)),
       probe_(std::move(probe)),
       is_alive_(std::move(is_alive)) {
   ui->setupUi(this);
@@ -88,7 +90,7 @@ MainWindow::MainWindow(std::string_view backend_name,
   // initialisers in the DSP headers are only a fallback for code that
   // constructs a stage without a GUI (the unit tests, for example).
   //
-  // Only volume ships enabled — every other stage is an unimplemented stub.
+  // Initialize processor controls from the widget startup values.
   if (eq_)
     eq_->set_enabled(ui->eqBypassCheckBox->isChecked());
   if (volume_)
@@ -99,6 +101,8 @@ MainWindow::MainWindow(std::string_view backend_name,
     pitch_->set_enabled(ui->pitchBypassCheckBox->isChecked());
 
   on_volumeSlider_valueChanged(ui->volumeSlider->value());
+
+  initialize_synth_controls();
 
   // Watch filePathEdit for Return/Enter so the key modifiers can be read;
   // see eventFilter().
@@ -270,6 +274,34 @@ void MainWindow::on_pitchBypassCheckBox_toggled(bool checked) {
   if (pitch_) {
     pitch_->set_enabled(checked);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Tone synthesizer slots
+// ---------------------------------------------------------------------------
+
+void MainWindow::initialize_synth_controls() {
+  on_synthMixSlider_valueChanged(ui->synthMixSlider->value());
+  on_synthEnabledCheckBox_toggled(
+      ui->synthEnabledCheckBox->isChecked());
+}
+
+void MainWindow::on_synthEnabledCheckBox_toggled(bool checked) {
+  if (synth_) {
+    synth_->set_enabled(checked);
+  }
+}
+
+void MainWindow::on_synthMixSlider_valueChanged(int value) {
+  const float mix =
+      static_cast<float>(value) /
+      static_cast<float>(ui->synthMixSlider->maximum());
+
+  if (synth_) {
+    synth_->set_mix(mix);
+  }
+
+  ui->synthMixValueLabel->setText(tr("%1% tone").arg(value));
 }
 
 // ---------------------------------------------------------------------------

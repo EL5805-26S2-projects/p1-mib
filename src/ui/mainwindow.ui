@@ -357,6 +357,69 @@
       </layout>
      </widget>
     </item>
+    <item>
+     <widget class="QGroupBox" name="synthGroupBox">
+      <property name="title">
+       <string>Tone Synthesizer</string>
+      </property>
+      <layout class="QVBoxLayout" name="synthLayout">
+       <item>
+        <widget class="QCheckBox" name="synthEnabledCheckBox">
+         <property name="text">
+          <string>Enable Tone Synthesizer</string>
+         </property>
+         <property name="checked">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="synthMixLayout">
+         <item>
+          <widget class="QLabel" name="synthOriginalLabel">
+           <property name="text">
+            <string>Original</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="synthMixSlider">
+           <property name="minimum">
+            <number>0</number>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+           <property name="singleStep">
+            <number>1</number>
+           </property>
+           <property name="value">
+            <number>50</number>
+           </property>
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="synthToneLabel">
+           <property name="text">
+            <string>Tone</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="synthMixValueLabel">
+           <property name="text">
+            <string/>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </item>
    </layout>
   </widget>
  </widget>
