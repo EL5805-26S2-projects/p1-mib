@@ -150,6 +150,7 @@ dsp_sources = files(
   'src/dsp/equalizer.cpp',
   'src/dsp/delay_line.cpp',
   'src/dsp/pitch_detector.cpp',
+  'src/dsp/tone_synth.cpp',
 )
 
 # UI sources — pull in Qt headers; must NOT be linked into test_pds or bm_dsp.
