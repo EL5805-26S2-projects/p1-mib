@@ -19,6 +19,9 @@ inline constexpr float TONE_SYNTH_MIN_MIX = 0.0f;
 inline constexpr float TONE_SYNTH_MAX_MIX = 1.0f;
 inline constexpr float TONE_SYNTH_DEFAULT_MIX = 0.5f;
 
+/// Amplitud pico del tono generado: decisión de diseño.
+inline constexpr float TONE_SYNTH_AMPLITUDE = 0.2f;
+
 template <SampleConcept SampleType>
 class tone_synth;
 
@@ -51,6 +54,18 @@ class tone_synth<float> final : public audio_processor<float> {
   void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
 
  private:
+  /// Obtiene una frecuencia válida o cero si no hay tono utilizable.
+  [[nodiscard]] double read_frequency() const;
+
+  /// Genera una muestra y avanza la fase del oscilador.
+  [[nodiscard]] float next_sample(double phase_step) noexcept;
+
+  /// Fase de la siguiente muestra, en radianes.
+  double phase_{0.0};
+
+  /// Factor 2*pi/sample_rate para calcular el avance de fase.
+  double radians_per_hz_{0.0};
+
   const pitch_reader read_pitch_;
   std::atomic<bool> enabled_{false};
   std::atomic<float> mix_{TONE_SYNTH_DEFAULT_MIX};
