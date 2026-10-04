@@ -39,12 +39,52 @@ tone_synth<float>::tone_synth(pitch_reader read_pitch) : read_pitch_(std::move(r
 
 void tone_synth<float>::on_prepare(std::size_t sample_rate, std::size_t max_block_size) {
   validate_audio_geometry(sample_rate, max_block_size);
+
   radians_per_hz_ = TWO_PI / static_cast<double>(sample_rate);
+
+  transition_samples_ = std::max(std::size_t{1}, static_cast<std::size_t>(std::ceil(TONE_SYNTH_TRANSITION_SECONDS * static_cast<double>(sample_rate))));
+
   reset();
 }
 
 void tone_synth<float>::reset() {
   phase_ = 0.0;
+  frequency_ramp_.reset(0.0);
+  mix_ramp_.reset(0.0);
+  amplitude_ramp_.reset(0.0);
+}
+
+void tone_synth<float>::linear_ramp::reset(double value) noexcept {
+  current = value;
+  target = value;
+  step = 0.0;
+  remaining = 0;
+}
+
+void tone_synth<float>::linear_ramp::set_target(
+    double value, std::size_t samples) noexcept {
+  assert(samples > 0);
+
+  if (value == target) {
+    return;
+  }
+
+  target = value;
+  remaining = samples;
+  step = (target - current) / static_cast<double>(samples);
+}
+
+double tone_synth<float>::linear_ramp::next() noexcept {
+  if (remaining > 0) {
+    current += step;
+    --remaining;
+
+    if (remaining == 0) {
+      current = target;
+    }
+  }
+
+  return current;
 }
 
 double tone_synth<float>::read_frequency() const {
@@ -60,6 +100,27 @@ double tone_synth<float>::read_frequency() const {
   }
 
   return frequency;
+}
+
+bool tone_synth<float>::update_targets() {
+  mix_ramp_.set_target(is_enabled() ? get_mix() : 0.0, transition_samples_);
+
+  const double frequency = read_frequency();
+
+  if (frequency == 0.0) {
+    frequency_ramp_.reset(0.0);
+    amplitude_ramp_.reset(0.0);
+    return false;
+  }
+
+  if (frequency_ramp_.current == 0.0) {
+    frequency_ramp_.reset(frequency);
+  } else {
+    frequency_ramp_.set_target(frequency, transition_samples_);
+  }
+
+  amplitude_ramp_.set_target(1.0, transition_samples_);
+  return true;
 }
 
 float tone_synth<float>::next_sample(double phase_step) noexcept {
@@ -82,20 +143,32 @@ void tone_synth<float>::process(std::span<const float> in, std::span<float> out)
     return;
   }
 
-  if (!is_enabled()) {
+  const bool has_pitch = update_targets();
+
+  if (mix_ramp_.current == 0.0 && mix_ramp_.target == 0.0) {
     copy_audio(in, out);
     return;
   }
 
-  const double frequency = read_frequency();
-  const double phase_step = radians_per_hz_ * frequency;
-  const float mix = get_mix();
-  const float dry_gain = 1.0f - mix;
-
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const float tone = frequency > 0.0 ? next_sample(phase_step) : 0.0f;
+    const float mix = static_cast<float>(mix_ramp_.next());
 
-    out[i] = mix == 0.0f ? in[i] : dry_gain * in[i] + mix * tone;
+    if (mix_ramp_.current == 0.0 && mix_ramp_.target == 0.0) {
+      copy_audio(in.subspan(i), out.subspan(i));
+      return;
+    }
+
+    float tone = 0.0f;
+
+    if (has_pitch) {
+      const double phase_step = radians_per_hz_ * frequency_ramp_.next();
+
+      const float amplitude = static_cast<float>(amplitude_ramp_.next());
+
+      tone = amplitude * next_sample(phase_step);
+    }
+
+    out[i] = mix == 0.0f ? in[i] : (1.0f - mix) * in[i] + mix * tone;
   }
 }
 
