@@ -65,6 +65,7 @@
 #include "dsp/delay_line.h"
 #include "dsp/equalizer.h"
 #include "dsp/pitch_detector.h"
+#include "dsp/tone_synth.h"
 #include "dsp/volume.h"
 #include "ui/mainwindow.h"
 
@@ -177,7 +178,7 @@ int main(int argc, char* argv[]) {
   // -----------------------------------------------------------------------
   // 5. Construct DSP stages
   //
-  // Pipeline order:  equalizer → volume → delay → pitch → probe
+  // Pipeline order: equalizer → volume → delay → pitch → tone_synth → probe
   //
   // The probe must be the LAST stage so it taps the fully processed
   // signal for oscilloscope display.  All other stages may be reordered
@@ -196,12 +197,18 @@ int main(int argc, char* argv[]) {
   auto vol = std::make_shared<dsp::volume<float>>();
   auto fx = std::make_shared<dsp::delay_line<float>>();
   auto pitch = std::make_shared<dsp::pitch_detector<float>>();
+
+  auto synth = std::make_shared<dsp::tone_synth<float>>([pitch]() noexcept {
+        return pitch->get_pitch_hz();
+      });
+
   auto probe = std::make_shared<dsp::audio_probe<float>>(4096);
 
   pipeline->add_stage(eq);
   pipeline->add_stage(vol);
   pipeline->add_stage(fx);
   pipeline->add_stage(pitch);
+  pipeline->add_stage(synth);
   pipeline->add_stage(probe);
 
   // -----------------------------------------------------------------------
