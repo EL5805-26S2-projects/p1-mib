@@ -185,6 +185,7 @@ if gtest.found()
     'tests/test_biquad.cpp',
     'tests/test_fixed_point.cpp',
     'tests/test_biquad_reference.cpp',
+    'tests/test_tone_synth.cpp',
   )
 
   test_exe = executable('test_pds',
@@ -218,6 +219,14 @@ if gbench.found()
     ],
     include_directories : inc,
     dependencies        : [gbench, sndfile] + backend_deps,
+  )
+  executable('bm_tone_synth',
+    sources : [
+      'src/dsp/tone_synth.cpp',
+      'benchmarks/bm_tone_synth.cpp',
+    ],
+    include_directories : inc,
+    dependencies        : [gbench],
   )
 endif
 
