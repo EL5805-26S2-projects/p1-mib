@@ -185,6 +185,7 @@ if gtest.found()
     'tests/test_biquad.cpp',
     'tests/test_fixed_point.cpp',
     'tests/test_biquad_reference.cpp',
+    'tests/test_pitch_detector.cpp',
     'tests/test_tone_synth.cpp',
   )
 
@@ -220,6 +221,16 @@ if gbench.found()
     include_directories : inc,
     dependencies        : [gbench, sndfile] + backend_deps,
   )
+
+  executable('bm_pitch_detector',
+    sources : [
+      'src/dsp/pitch_detector.cpp',
+      'benchmarks/bm_pitch_detector.cpp',
+    ],
+    include_directories : inc,
+    dependencies        : [gbench],
+  )
+
   executable('bm_tone_synth',
     sources : [
       'src/dsp/tone_synth.cpp',
