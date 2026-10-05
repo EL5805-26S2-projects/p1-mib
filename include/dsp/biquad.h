@@ -161,6 +161,30 @@ class biquad {
   SampleType a1_{static_cast<SampleType>(0)};
   SampleType a2_{static_cast<SampleType>(0)};
 
+  // Past-sample history for the hybrid SIMD + two-step look-ahead engine.
+  //
+  // x1_/x2_ keep x[n-1] / x[n-2] so the feedforward FIR can evaluate x[0]
+  // of a new block; y1_/y2_ keep y[n-1] / y[n-2] so the recursive feedback
+  // can evaluate y[0].  Colocating them in one 32-byte aligned block lets
+  // reset() flush all four floats with a single aligned store.  Only the
+  // biquad<float> specialization reads this state; the q15_t path keeps
+  // its own processing.
+  struct delay_line {
+    float x1;  // most recent input sample,  x[n-1]
+    float x2;  // previous input sample,     x[n-2]
+    float y1;  // most recent output sample, y[n-1]
+    float y2;  // previous output sample,    y[n-2]
+  };
+  alignas(32) delay_line delay_{0.0f, 0.0f, 0.0f, 0.0f};
+
+  // Two-step look-ahead constants derived from the feedback coefficients:
+  //   y[n+1] = (w[n+1] - a1*w[n]) + alpha*y[n-1] + beta*y[n-2]
+  //   alpha = a1^2 - a2,  beta = a1*a2
+  // Recomputed exactly once per set_coefficients() call and read-only
+  // inside process(), so the hot path never re-derives them.
+  float alpha_{0.0f};
+  float beta_{0.0f};
+
   std::size_t sample_rate_{48000};
 };
 
