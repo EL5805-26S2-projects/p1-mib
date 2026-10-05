@@ -51,11 +51,60 @@
 #include <iostream>
 #include <utility>
 
+#include <array>
+#include <cmath>
+
 #include "ui_mainwindow.h"
 
 // Volume slider range: [-30, +12] dB mapped from integer [-30, 12].
 // The slider step is 1 dB.
 static constexpr float VOLUME_SLIDER_SCALE = 1.0f;
+
+namespace {
+
+constexpr double REFERENCE_NOTE_HZ = 440.0;
+constexpr int REFERENCE_NOTE_NUMBER = 69;
+constexpr int NOTES_PER_OCTAVE = 12;
+constexpr double CENTS_PER_OCTAVE = 1200.0;
+
+constexpr std::array<const char*, NOTES_PER_OCTAVE> NOTE_NAMES{
+    "C", "C#", "D", "D#", "E", "F",
+    "F#", "G", "G#", "A", "A#", "B"};
+
+QString format_pitch_note(float frequency) {
+  const double note_position =
+      REFERENCE_NOTE_NUMBER +
+      NOTES_PER_OCTAVE *
+          std::log2(static_cast<double>(frequency) / REFERENCE_NOTE_HZ);
+
+  const int nearest_note = static_cast<int>(std::round(note_position));
+  const int note_index =
+      ((nearest_note % NOTES_PER_OCTAVE) + NOTES_PER_OCTAVE) %
+      NOTES_PER_OCTAVE;
+  const int octave =
+      (nearest_note - note_index) / NOTES_PER_OCTAVE - 1;
+
+  const double note_frequency =
+      REFERENCE_NOTE_HZ *
+      std::exp2(static_cast<double>(nearest_note - REFERENCE_NOTE_NUMBER) /
+                NOTES_PER_OCTAVE);
+
+  const double cents =
+      CENTS_PER_OCTAVE *
+      std::log2(static_cast<double>(frequency) / note_frequency);
+
+  const double rounded_cents = std::round(cents * 10.0) / 10.0;
+  const QString sign =
+      rounded_cents < 0.0 ? QStringLiteral("-") : QStringLiteral("+");
+
+  return QStringLiteral("%1%2 | %3%4 cents")
+      .arg(QString::fromLatin1(NOTE_NAMES[note_index]))
+      .arg(octave)
+      .arg(sign)
+      .arg(std::abs(rounded_cents), 0, 'f', 1);
+}
+
+}
 
 MainWindow::MainWindow(std::string_view backend_name,
                        std::size_t sample_rate,
@@ -65,6 +114,7 @@ MainWindow::MainWindow(std::string_view backend_name,
                        std::shared_ptr<dsp::volume<float>> volume,
                        std::shared_ptr<dsp::delay_line<float>> fx,
                        std::shared_ptr<dsp::pitch_detector<float>> pitch,
+                       std::shared_ptr<dsp::tone_synth<float>> synth,
                        std::shared_ptr<dsp::audio_probe<float>> probe,
 		       std::function<bool()> is_alive,
                        QWidget* parent)
@@ -75,6 +125,7 @@ MainWindow::MainWindow(std::string_view backend_name,
       volume_(std::move(volume)),
       fx_(std::move(fx)),
       pitch_(std::move(pitch)),
+      synth_(std::move(synth)),
       probe_(std::move(probe)),
       is_alive_(std::move(is_alive)) {
   ui->setupUi(this);
@@ -88,7 +139,7 @@ MainWindow::MainWindow(std::string_view backend_name,
   // initialisers in the DSP headers are only a fallback for code that
   // constructs a stage without a GUI (the unit tests, for example).
   //
-  // Only volume ships enabled — every other stage is an unimplemented stub.
+  // Initialize processor controls from the widget startup values.
   if (eq_)
     eq_->set_enabled(ui->eqBypassCheckBox->isChecked());
   if (volume_)
@@ -99,6 +150,8 @@ MainWindow::MainWindow(std::string_view backend_name,
     pitch_->set_enabled(ui->pitchBypassCheckBox->isChecked());
 
   on_volumeSlider_valueChanged(ui->volumeSlider->value());
+
+  initialize_synth_controls();
 
   // Watch filePathEdit for Return/Enter so the key modifiers can be read;
   // see eventFilter().
@@ -273,6 +326,34 @@ void MainWindow::on_pitchBypassCheckBox_toggled(bool checked) {
 }
 
 // ---------------------------------------------------------------------------
+// Tone synthesizer slots
+// ---------------------------------------------------------------------------
+
+void MainWindow::initialize_synth_controls() {
+  on_synthMixSlider_valueChanged(ui->synthMixSlider->value());
+  on_synthEnabledCheckBox_toggled(
+      ui->synthEnabledCheckBox->isChecked());
+}
+
+void MainWindow::on_synthEnabledCheckBox_toggled(bool checked) {
+  if (synth_) {
+    synth_->set_enabled(checked);
+  }
+}
+
+void MainWindow::on_synthMixSlider_valueChanged(int value) {
+  const float mix =
+      static_cast<float>(value) /
+      static_cast<float>(ui->synthMixSlider->maximum());
+
+  if (synth_) {
+    synth_->set_mix(mix);
+  }
+
+  ui->synthMixValueLabel->setText(tr("%1% tone").arg(value));
+}
+
+// ---------------------------------------------------------------------------
 // File path field: Enter / Shift+Enter / Ctrl+Enter
 // ---------------------------------------------------------------------------
 
@@ -343,14 +424,19 @@ void MainWindow::update_current_file_display() {
 }
 
 void MainWindow::update_pitch_display() {
-  if (!pitch_)
+  const float frequency =
+      pitch_ ? pitch_->get_pitch_hz() : dsp::PITCH_NOT_DETECTED;
+
+  if (!std::isfinite(frequency) || frequency <= 0.0f) {
+    ui->pitchValueLabel->setText(QStringLiteral("-- Hz"));
+    ui->pitchNoteLabel->setText(
+        QStringLiteral("Note: -- | Cents: --"));
     return;
-  const float f0 = pitch_->get_pitch_hz();
-  if (f0 > 0.0f) {
-    ui->pitchValueLabel->setText(QString::number(f0, 'f', 1) + " Hz");
-  } else {
-    ui->pitchValueLabel->setText("-- Hz");
   }
+
+  ui->pitchValueLabel->setText(
+      QString::number(frequency, 'f', 1) + QStringLiteral(" Hz"));
+  ui->pitchNoteLabel->setText(format_pitch_note(frequency));
 }
 
 void MainWindow::check_backend_alive() {

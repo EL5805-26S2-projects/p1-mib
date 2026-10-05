@@ -2,3 +2,5 @@ builddir/
 build/
 build-debug/
 build-release/
+results/
+test_audio/
