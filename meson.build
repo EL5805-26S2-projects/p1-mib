@@ -149,6 +149,7 @@ dsp_sources = files(
   'src/dsp/volume.cpp',
   'src/dsp/equalizer.cpp',
   'src/dsp/delay_line.cpp',
+  'src/dsp/filter_bank.cpp',
   'src/dsp/pitch_detector.cpp',
   'src/dsp/tone_synth.cpp',
 )
@@ -187,6 +188,7 @@ if gtest.found()
     'tests/test_biquad_reference.cpp',
     'tests/test_pitch_detector.cpp',
     'tests/test_tone_synth.cpp',
+    'tests/test_filter_bank.cpp',
   )
 
   test_exe = executable('test_pds',
