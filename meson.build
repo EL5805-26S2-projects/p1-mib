@@ -150,6 +150,7 @@ dsp_sources = files(
   'src/dsp/equalizer.cpp',
   'src/dsp/delay_line.cpp',
   'src/dsp/pitch_detector.cpp',
+  'src/dsp/tone_synth.cpp',
 )
 
 # UI sources — pull in Qt headers; must NOT be linked into test_pds or bm_dsp.
@@ -185,6 +186,7 @@ if gtest.found()
     'tests/test_fixed_point.cpp',
     'tests/test_biquad_reference.cpp',
     'tests/test_pitch_detector.cpp',
+    'tests/test_tone_synth.cpp',
   )
 
   test_exe = executable('test_pds',
@@ -219,10 +221,20 @@ if gbench.found()
     include_directories : inc,
     dependencies        : [gbench, sndfile] + backend_deps,
   )
+
   executable('bm_pitch_detector',
     sources : [
       'src/dsp/pitch_detector.cpp',
       'benchmarks/bm_pitch_detector.cpp',
+    ],
+    include_directories : inc,
+    dependencies        : [gbench],
+  )
+
+  executable('bm_tone_synth',
+    sources : [
+      'src/dsp/tone_synth.cpp',
+      'benchmarks/bm_tone_synth.cpp',
     ],
     include_directories : inc,
     dependencies        : [gbench],

@@ -57,6 +57,7 @@
 #include "dsp/delay_line.h"
 #include "dsp/equalizer.h"
 #include "dsp/pitch_detector.h"
+#include "dsp/tone_synth.h"
 #include "dsp/volume.h"
 #include "ui/oscilloscope_widget.h"
 
@@ -99,6 +100,7 @@ class MainWindow : public QMainWindow {
    * @param volume  Gain stage.
    * @param fx      Delay line (echo / reverb) stage.
    * @param pitch   Fundamental frequency estimator.
+   * @param synth   Sinusoidal tone generator and mixer.
    * @param probe     Lock-free oscilloscope tap.
    * @param is_alive  Polled at ~10 Hz (see gui_timer_). Returns false once
    *                  the backend has hit a condition it cannot recover
@@ -121,6 +123,7 @@ class MainWindow : public QMainWindow {
                       std::shared_ptr<dsp::volume<float>> volume,
                       std::shared_ptr<dsp::delay_line<float>> fx,
                       std::shared_ptr<dsp::pitch_detector<float>> pitch,
+                      std::shared_ptr<dsp::tone_synth<float>> synth,
                       std::shared_ptr<dsp::audio_probe<float>> probe,
 		      std::function<bool()> is_alive = {},
                       QWidget* parent = nullptr);
@@ -157,6 +160,10 @@ class MainWindow : public QMainWindow {
 
   // Pitch detector control
   void on_pitchBypassCheckBox_toggled(bool checked);
+
+  // Tone synthesizer controls
+  void on_synthEnabledCheckBox_toggled(bool checked);
+  void on_synthMixSlider_valueChanged(int value);
 
   // Periodic GUI update for pitch display
   void update_pitch_display();
@@ -202,6 +209,8 @@ class MainWindow : public QMainWindow {
   /// Shared handler for the three enqueue modes; @p mode selects which.
   enum class enqueue_mode { append, next, now };
   void enqueue_current_path(enqueue_mode mode);
+  
+  void initialize_synth_controls();
 
   std::unique_ptr<Ui::MainWindow> ui;
 
@@ -210,6 +219,7 @@ class MainWindow : public QMainWindow {
   std::shared_ptr<dsp::volume<float>> volume_;
   std::shared_ptr<dsp::delay_line<float>> fx_;
   std::shared_ptr<dsp::pitch_detector<float>> pitch_;
+  std::shared_ptr<dsp::tone_synth<float>> synth_;
   std::shared_ptr<dsp::audio_probe<float>> probe_;
 
   oscilloscope_widget* oscilloscope_{nullptr};
