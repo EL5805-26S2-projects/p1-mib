@@ -47,6 +47,7 @@
 #include <vector>
 
 #include "core/audio_types.h"
+#include "dsp/biquad.h"
 
 namespace dsp {
 
@@ -149,6 +150,16 @@ class cascade {
   // Number of configured second-order sections.
   std::size_t num_stages_{0};
   std::size_t sample_rate_{48000};
+
+  // One SOS section per row of the coefficient matrix.  Each section owns
+  // its look-ahead AVX2 engine and preserves its history between blocks.
+  std::vector<dsp::biquad<SampleType>> sections_;
+
+  // Ping-pong scratch buffers preallocated in prepare() so process() never
+  // allocates.  Consecutive sections write to opposite buffers, keeping the
+  // working block resident in L1 across the SOS chain.
+  std::vector<SampleType> ping_;
+  std::vector<SampleType> pong_;
 };
 
 }  // namespace dsp
