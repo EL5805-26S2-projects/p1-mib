@@ -189,6 +189,7 @@ if gtest.found()
     'tests/test_pitch_detector.cpp',
     'tests/test_tone_synth.cpp',
     'tests/test_filter_bank.cpp',
+    'tests/test_equalizer.cpp',
   )
 
   test_exe = executable('test_pds',

@@ -61,14 +61,17 @@ namespace dsp {
 // Named constants — the single source of truth for the public limits.
 // ---------------------------------------------------------------------------
 
-/// Largest linear gain accepted by @c set_branch_gain() (~+18 dB).
-/// Anything larger risks runaway feedback in a summing bank.
-static constexpr float FILTER_BANK_GAIN_MAX = 8.0f;
+/// Largest linear gain accepted by @c set_branch_gain() (~+20 dB).
+/// Sized so a summing bank can host one branch per equalizer band at
+/// @c 10^(20/20) - 1 = 9, which is the weight @c dsp::equalizer gives the
+/// band it is boosting by +20 dB (see @c equalizer.md §2).
+static constexpr float FILTER_BANK_GAIN_MAX = 10.0f;
 
-/// Smallest linear gain accepted by @c set_branch_gain() (~-18 dB).
+/// Smallest linear gain accepted by @c set_branch_gain() (~-20 dB).
 /// Negative gains invert the branch polarity, which is occasionally useful
-/// when phase-cancelling two branches.
-static constexpr float FILTER_BANK_GAIN_MIN = -8.0f;
+/// when phase-cancelling two branches.  @c dsp::equalizer uses -0.9, the
+/// weight of a band cut by 20 dB.
+static constexpr float FILTER_BANK_GAIN_MIN = -10.0f;
 
 /// Per-branch gain installed by @c configure().  Unity, so that an
 /// unweighted bank computes the exact sum of its branch outputs (FR-8).

@@ -188,7 +188,7 @@ Las cuatro bandas provienen de la interfaz gráfica, que las fija por etiqueta y
 
 Tres de las cuatro coinciden exactamente con centros de octava normalizados —500, 2000 y 8000 Hz son potencias de dos respecto de 1000 Hz—, lo que da una rejilla de 2 octavas. La banda de 100 Hz se aparta de ese patrón por dos motivos que conviene declarar: el centro ISO equivalente es 125 Hz, un 25 % más alto, y las razones entre bandas no son uniformes (×5, ×4, ×4), de modo que el primer tramo es más ancho que los otros dos. Se optó por 100 Hz porque es la zona de graves fundamental, donde se apoya el cuerpo de la reproducción. El coste es que la rejilla deja de ser estrictamente de octavas en el extremo grave.
 
-El rango de ganancia del GUI es de −20 a +20 dB. Ese valor viaja **dentro de los coeficientes** y no por `set_branch_gain()`, cuyo límite es de ±8: la ganancia de un ecualizador no es una ponderación de mezcla.
+El rango de ganancia del GUI es de −20 a +20 dB. Ese valor viaja **dentro de los coeficientes** y no por `set_branch_gain()`, cuyo límite es de ±10: la ganancia de un ecualizador no es una ponderación de mezcla. La razón de que sea ±10 y no ±8 es que `equalizer` pide pesos de banda de hasta `10^(20/20) − 1 = 9` (§2 de `equalizer.md`), y un límite de 8 los recortaría.
 
 ### 5.2. Ancho de banda y factor Q
 
@@ -428,7 +428,7 @@ Las 19 pruebas se dividen en dos conjuntos: 16 de `FilterBankTest` sobre `float`
 | Ámbito | Qué comprueba |
 |---|---|
 | Suma (FR-8) | La salida coincide con un modelo que instancia un `cascade` por rama y suma de izquierda a derecha. Una comprobación analítica con identidad más retardo de una muestra exige `x[n]+x[n-1]` con `EXPECT_FLOAT_EQ`. |
-| Ganancias | Ponderación `0,5·x[n]+2·x[n-1]`; ida y vuelta lineal y en dB; recorte a ±8; `NaN` sustituido por la unidad. |
+| Ganancias | Ponderación `0,5·x[n]+2·x[n-1]`; ida y vuelta lineal y en dB; recorte a ±10; `NaN` sustituido por la unidad. |
 | Estado (FR-8) | Un impulso en el bloque 0 aparece en la muestra 1, dentro del mismo bloque pero originado en la entrada; procesar 192 muestras en bloques de 64 equivale a una sola llamada continua. |
 | Reinicio | `reset()` borra el estado y conserva ramas, ganancia y coeficientes. |
 | geometrías (CON-7) | Diez longitudes que cruzan cuerpo vectorial, cola y partición, con el banco preparado para 33 muestras. |
