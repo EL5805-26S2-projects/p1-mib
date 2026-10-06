@@ -46,11 +46,11 @@
 #include <QMainWindow>
 #include <QString>
 #include <QTimer>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <cstddef>
 
 #include "core/audio_source.h"
 #include "dsp/audio_probe.h"
@@ -115,8 +115,7 @@ class MainWindow : public QMainWindow {
    *                  construct a MainWindow without a running engine.
    * @param parent    Optional Qt parent widget.
    */
-  explicit MainWindow(std::string_view backend_name,
-                      std::size_t sample_rate,
+  explicit MainWindow(std::string_view backend_name, std::size_t sample_rate,
                       std::size_t block_size,
                       std::shared_ptr<dsp::routed_audio_source<float>> source,
                       std::shared_ptr<dsp::equalizer<float>> eq,
@@ -125,7 +124,7 @@ class MainWindow : public QMainWindow {
                       std::shared_ptr<dsp::pitch_detector<float>> pitch,
                       std::shared_ptr<dsp::tone_synth<float>> synth,
                       std::shared_ptr<dsp::audio_probe<float>> probe,
-		      std::function<bool()> is_alive = {},
+                      std::function<bool()> is_alive = {},
                       QWidget* parent = nullptr);
 
   ~MainWindow() override;
@@ -148,6 +147,12 @@ class MainWindow : public QMainWindow {
   void on_band2Slider_valueChanged(int value);
   void on_band3Slider_valueChanged(int value);
   void on_band4Slider_valueChanged(int value);
+  void on_band5Slider_valueChanged(int value);
+  void on_band6Slider_valueChanged(int value);
+  void on_band7Slider_valueChanged(int value);
+  void on_band8Slider_valueChanged(int value);
+  void on_band9Slider_valueChanged(int value);
+  void on_band10Slider_valueChanged(int value);
 
   // Volume control
   void on_volumeCheckBox_toggled(bool checked);
@@ -187,7 +192,7 @@ class MainWindow : public QMainWindow {
    * audio_backend::is_alive()), and it must not call into Qt directly.
    * No-op once is_alive_ is empty or has already reported false once.
    */
-  void check_backend_alive();  
+  void check_backend_alive();
 
  protected:
   /**
@@ -209,7 +214,20 @@ class MainWindow : public QMainWindow {
   /// Shared handler for the three enqueue modes; @p mode selects which.
   enum class enqueue_mode { append, next, now };
   void enqueue_current_path(enqueue_mode mode);
-  
+
+  /**
+   * @brief Forwards one slider position to the equalizer, in decibels.
+   *
+   * Qt's auto-connected valueChanged() signal names the band, so each of the
+   * ten slots reduces to a call with its own index; the null check and the
+   * int-to-float conversion live here instead of being repeated ten times.
+   * No-op when no equalizer was injected (the GUI-only build).
+   *
+   * @param band   Band index in [0, dsp::EQ_NUM_BANDS).
+   * @param value  Slider position, in decibels.
+   */
+  void apply_band_gain(std::size_t band, int value);
+
   void initialize_synth_controls();
 
   std::unique_ptr<Ui::MainWindow> ui;
@@ -239,7 +257,6 @@ class MainWindow : public QMainWindow {
   /// only reports (and quits) once even though gui_timer_ keeps ticking
   /// during the shutdown QApplication::quit() starts.
   bool backend_death_reported_{false};
-  
 };
 
 #endif  // MAINWINDOW_H
