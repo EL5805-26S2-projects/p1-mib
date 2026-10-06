@@ -48,6 +48,7 @@
 #include <QLabel>
 #include <QStatusBar>
 #include <QString>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -105,6 +106,7 @@ QString format_pitch_note(float frequency) {
 MainWindow::MainWindow(std::string_view backend_name, std::size_t sample_rate,
                        std::size_t block_size,
                        std::shared_ptr<dsp::routed_audio_source<float>> source,
+                       std::shared_ptr<dsp::hum_filter<float>> hum,
                        std::shared_ptr<dsp::equalizer<float>> eq,
                        std::shared_ptr<dsp::volume<float>> volume,
                        std::shared_ptr<dsp::delay_line<float>> fx,
@@ -115,6 +117,7 @@ MainWindow::MainWindow(std::string_view backend_name, std::size_t sample_rate,
     : QMainWindow(parent),
       ui(std::make_unique<Ui::MainWindow>()),
       source_(std::move(source)),
+      hum_(std::move(hum)),
       eq_(std::move(eq)),
       volume_(std::move(volume)),
       fx_(std::move(fx)),
@@ -161,6 +164,7 @@ MainWindow::MainWindow(std::string_view backend_name, std::size_t sample_rate,
   apply_band_gain(9, ui->band10Slider->value());
 
   initialize_synth_controls();
+  initialize_hum_controls();
 
   // Watch filePathEdit for Return/Enter so the key modifiers can be read;
   // see eventFilter().
@@ -383,6 +387,45 @@ void MainWindow::on_synthMixSlider_valueChanged(int value) {
   }
 
   ui->synthMixValueLabel->setText(tr("%1% tone").arg(value));
+}
+
+// ---------------------------------------------------------------------------
+// Mains hum removal: 50/60 Hz fundamental and its first five harmonics
+// ---------------------------------------------------------------------------
+
+void MainWindow::initialize_hum_controls() {
+  on_humEnabledCheckBox_toggled(ui->humEnabledCheckBox->isChecked());
+  on_humFreqComboBox_currentIndexChanged(ui->humFreqComboBox->currentIndex());
+  on_humBandwidthSlider_valueChanged(ui->humBandwidthSlider->value());
+}
+
+void MainWindow::on_humEnabledCheckBox_toggled(bool checked) {
+  if (hum_) {
+    hum_->set_enabled(checked);
+  }
+}
+
+void MainWindow::on_humFreqComboBox_currentIndexChanged(int index) {
+  if (!hum_) {
+    return;
+  }
+
+  // Index 0 = 50 Hz, index 1 = 60 Hz; el orden queda fijado por el .ui.
+  const float frequency = index == 0 ? dsp::HUM_FILTER_HZ_50
+                                     : dsp::HUM_FILTER_HZ_60;
+  hum_->set_target_frequency(frequency);
+}
+
+void MainWindow::on_humBandwidthSlider_valueChanged(int value) {
+  const float width =
+      std::clamp(static_cast<float>(value), dsp::HUM_FILTER_MIN_BANDWIDTH_HZ,
+                 dsp::HUM_FILTER_MAX_BANDWIDTH_HZ);
+
+  if (hum_) {
+    hum_->set_bandwidth_hz(width);
+  }
+
+  ui->humBandwidthValueLabel->setText(tr("%1 Hz").arg(value));
 }
 
 // ---------------------------------------------------------------------------

@@ -56,6 +56,7 @@
 #include "dsp/audio_probe.h"
 #include "dsp/delay_line.h"
 #include "dsp/equalizer.h"
+#include "dsp/hum_filter.h"
 #include "dsp/pitch_detector.h"
 #include "dsp/tone_synth.h"
 #include "dsp/volume.h"
@@ -96,7 +97,8 @@ class MainWindow : public QMainWindow {
    * @param sample_rate  Negotiated hardware sampling rate in Hz.
    * @param block_size   Negotiated hardware period size in frames.
    * @param source  Audio routing multiplexer (microphone / file).
-   * @param eq      Graphic equalizer cascade stage.
+   * @param hum     Mains hum (50/60 Hz) rejection stage.
+   * @param eq      Graphic equalizer parallel-bank stage.
    * @param volume  Gain stage.
    * @param fx      Delay line (echo / reverb) stage.
    * @param pitch   Fundamental frequency estimator.
@@ -118,6 +120,7 @@ class MainWindow : public QMainWindow {
   explicit MainWindow(std::string_view backend_name, std::size_t sample_rate,
                       std::size_t block_size,
                       std::shared_ptr<dsp::routed_audio_source<float>> source,
+                      std::shared_ptr<dsp::hum_filter<float>> hum,
                       std::shared_ptr<dsp::equalizer<float>> eq,
                       std::shared_ptr<dsp::volume<float>> volume,
                       std::shared_ptr<dsp::delay_line<float>> fx,
@@ -140,6 +143,11 @@ class MainWindow : public QMainWindow {
   void on_openFileButton_clicked();
   void on_fileRadio_toggled(bool checked);
   void on_micRadio_toggled(bool checked);
+
+  // Mains hum filter controls
+  void on_humEnabledCheckBox_toggled(bool checked);
+  void on_humFreqComboBox_currentIndexChanged(int index);
+  void on_humBandwidthSlider_valueChanged(int value);
 
   // Equalizer controls
   void on_eqBypassCheckBox_toggled(bool checked);
@@ -229,10 +237,12 @@ class MainWindow : public QMainWindow {
   void apply_band_gain(std::size_t band, int value);
 
   void initialize_synth_controls();
+  void initialize_hum_controls();
 
   std::unique_ptr<Ui::MainWindow> ui;
 
   std::shared_ptr<dsp::routed_audio_source<float>> source_;
+  std::shared_ptr<dsp::hum_filter<float>> hum_;
   std::shared_ptr<dsp::equalizer<float>> eq_;
   std::shared_ptr<dsp::volume<float>> volume_;
   std::shared_ptr<dsp::delay_line<float>> fx_;
