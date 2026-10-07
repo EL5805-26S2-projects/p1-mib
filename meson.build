@@ -192,6 +192,7 @@ if gtest.found()
     'tests/test_hum_filter.cpp',
     'tests/test_filter_bank.cpp',
     'tests/test_equalizer.cpp',
+    'tests/test_delay_line.cpp',
   )
 
   test_exe = executable('test_pds',
