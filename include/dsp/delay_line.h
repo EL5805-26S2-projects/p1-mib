@@ -105,7 +105,15 @@ class delay_line final : public audio_processor<SampleType> {
   void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
 
  private:
-  // TODO: Define buffer structures and tracking indices.
+  /// Converts the requested delay to a valid integer sample count.
+  [[nodiscard]] std::size_t delay_samples() const noexcept;
+
+  /// Input history, allocated only during preparation.
+  std::vector<SampleType> history_;
+
+  /// Position where the next input sample will be stored.
+  std::size_t write_index_{0};
+
   std::atomic<float> delay_ms_{250.0f};
   std::atomic<float> alpha_{0.5f};
   std::atomic<bool> enabled_{false};
