@@ -88,6 +88,18 @@ void delay_line<SampleType>::reset() {
 }
 
 template <SampleConcept SampleType>
+void delay_line<SampleType>::apply_requested_mode() {
+  const delay_mode requested = requested_mode_.load(std::memory_order_relaxed);
+
+  if (requested == active_mode_) {
+    return;
+  }
+
+  reset();
+  active_mode_ = requested;
+}
+
+template <SampleConcept SampleType>
 std::size_t delay_line<SampleType>::delay_samples() const noexcept {
   assert(history_.size() > 1);
 
@@ -145,20 +157,23 @@ void delay_line<float>::process(std::span<const float> in,
   }
 
   assert(history_.size() > 1);
+  apply_requested_mode();
 
   const std::size_t delay = delay_samples();
   const std::size_t capacity = history_.size();
   const float alpha = alpha_.load(std::memory_order_relaxed);
+  const bool echo = active_mode_ == delay_mode::echo;
+  const float input_gain = echo ? 1.0f - alpha : 1.0f;
 
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const std::size_t read_index =
-        write_index_ >= delay ? write_index_ - delay : capacity - (delay - write_index_);
+    const std::size_t read_index = write_index_ >= delay ? write_index_ - delay : capacity - (delay - write_index_);
 
     const float input = in[i];
     const float delayed = history_[read_index];
+    const float output = input_gain * input + alpha * delayed;
 
-    out[i] = input + alpha * delayed;
-    history_[write_index_] = input;
+    out[i] = output;
+    history_[write_index_] = echo ? output : input;
 
     if (++write_index_ == capacity) {
       write_index_ = 0;
