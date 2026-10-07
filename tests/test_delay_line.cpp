@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -511,6 +512,71 @@ TEST(DelayLineValidationTest, NonFiniteParametersAreIgnored) {
       delay.process(input, actual);
 
       expect_samples_near(actual, expected);
+    }
+  }
+}
+
+TEST(DelayLineValidationTest, EmptyBlockIsANoOp) {
+  constexpr std::size_t count = 10;
+
+  for (const auto mode : kDelayModes) {
+    SCOPED_TRACE(::testing::Message()
+                 << "Mode " << static_cast<int>(mode));
+
+    dsp::delay_line<float> delay;
+    configure_delay(delay, mode, kSampleRate, count, kDelayMs, kAlpha);
+
+    std::span<const float> empty_in;
+    std::span<float> empty_out;
+    EXPECT_NO_THROW(delay.process(empty_in, empty_out));
+
+    // The empty call consumed nothing and cleared nothing: the next
+    // impulse still lands on the analytical response.
+    std::array<float, count> input{};
+    input[0] = 1.0f;
+    std::array<float, count> actual{};
+    delay.process(input, actual);
+
+    const auto expected = reference_delay(input, 3, kAlpha, mode);
+    expect_samples_near(actual, expected);
+  }
+}
+
+TEST(DelayLineValidationTest, NonFiniteSamplesStayConfinedToTheirTaps) {
+  constexpr std::size_t count = 16;
+  std::array<float, count> input{};
+
+  for (std::size_t i = 0; i < count; ++i) {
+    input[i] = static_cast<float>(static_cast<int>(i % 7) - 3) / 8.0f;
+  }
+  input[2] = std::numeric_limits<float>::quiet_NaN();
+  input[5] = std::numeric_limits<float>::infinity();
+  input[7] = -std::numeric_limits<float>::infinity();
+
+  for (const auto mode : kDelayModes) {
+    SCOPED_TRACE(::testing::Message()
+                 << "Mode " << static_cast<int>(mode));
+
+    dsp::delay_line<float> delay;
+    configure_delay(delay, mode, kSampleRate, count, kDelayMs, kAlpha);
+
+    std::array<float, count> actual{};
+    delay.process(input, actual);
+
+    // The reference model performs the very same float operations, so a
+    // non-finite sample reappears at exactly the same taps on both sides
+    // and nowhere else: the corruption does not spread through the ring.
+    const auto expected = reference_delay(input, 3, kAlpha, mode);
+    ASSERT_EQ(actual.size(), expected.size());
+
+    for (std::size_t i = 0; i < actual.size(); ++i) {
+      if (std::isnan(expected[i])) {
+        EXPECT_TRUE(std::isnan(actual[i])) << "Sample " << i;
+      } else if (std::isinf(expected[i])) {
+        EXPECT_EQ(actual[i], expected[i]) << "Sample " << i;
+      } else {
+        EXPECT_NEAR(actual[i], expected[i], kTolerance) << "Sample " << i;
+      }
     }
   }
 }

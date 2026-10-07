@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -486,4 +487,51 @@ TEST(EqualizerTest, GainSetBeforePrepareIsAppliedOnPrepare) {
 TEST(EqualizerTest, ResetBeforePrepareDoesNotThrow) {
   dsp::equalizer<float> eq;
   EXPECT_NO_THROW(eq.reset());
+}
+
+// ===========================================================================
+// Edge cases: non-finite slider pushes and full-scale input.
+// ===========================================================================
+
+TEST(EqualizerTest, NonFiniteBandGainsAreIgnored) {
+  dsp::equalizer<float> eq;
+  engage(eq);
+  eq.set_band_gain_db(5, 12.0f);
+
+  for (const float invalid : {std::numeric_limits<float>::quiet_NaN(),
+                              std::numeric_limits<float>::infinity(),
+                              -std::numeric_limits<float>::infinity()}) {
+    eq.set_band_gain_db(5, invalid);
+    EXPECT_FLOAT_EQ(eq.get_band_gain_db(5), 12.0f)
+        << "gain " << invalid << " was stored instead of rejected";
+  }
+
+  // A rejected gain must never reach the bank as a non-finite weight.
+  const std::vector<float> input = sine(1000.0f, 2048);
+  const std::vector<float> output = process_in_blocks(eq, input);
+  for (std::size_t n = 0; n < output.size(); ++n) {
+    ASSERT_TRUE(std::isfinite(output[n])) << "non-finite output at " << n;
+  }
+}
+
+TEST(EqualizerTest, FullScaleInputAtMaximumBoostStaysFinite) {
+  dsp::equalizer<float> eq;
+  engage(eq);
+  for (std::size_t band = 0; band < dsp::EQ_NUM_BANDS; ++band) {
+    eq.set_band_gain_db(band, dsp::EQ_GAIN_MAX_DB);
+  }
+
+  // Unit amplitude: the input already sits at the top of the scale and
+  // every band asks for the full +20 dB at the same time.
+  const std::vector<float> input = sine(1000.0f, 8192);
+  const std::vector<float> output = process_in_blocks(eq, input);
+
+  float peak = 0.0f;
+  for (std::size_t n = 0; n < output.size(); ++n) {
+    ASSERT_TRUE(std::isfinite(output[n])) << "non-finite output at " << n;
+    peak = std::max(peak, std::abs(output[n]));
+  }
+  // +20 dB is a gain of 10, so the settled peak sits near 10; this bound
+  // only has to catch a runaway, not a specific transient overshoot.
+  EXPECT_LE(peak, 30.0f) << "peak=" << peak;
 }

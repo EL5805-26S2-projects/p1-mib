@@ -199,6 +199,12 @@ void equalizer<SampleType>::set_band_gain_db(std::size_t band, float gain_db) {
   if (band >= EQ_NUM_BANDS) {
     return;
   }
+  // std::clamp passes NaN straight through, and a NaN (or an infinite
+  // slider push) would poison the branch weight; drop it, as delay_line
+  // and hum_filter do with their own controls.
+  if (!std::isfinite(gain_db)) {
+    return;
+  }
   const float clamped = std::clamp(gain_db, EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB);
   band_gains_db_[band].store(clamped, std::memory_order_relaxed);
   if (bank_.num_branches() == 0) {

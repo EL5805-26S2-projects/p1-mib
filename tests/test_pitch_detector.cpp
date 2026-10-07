@@ -488,6 +488,104 @@ TEST_F(PitchDetectorTest, RecordsOutOfRangeBehavior) {
   }
 }
 
+// ===========================================================================
+// Edge cases: empty blocks, corrupted samples, near silence and the exact
+// limits of the search range.
+// ===========================================================================
+
+TEST_F(PitchDetectorTest, EmptyBlockIsANoOp) {
+  std::span<const float> empty_in;
+  std::span<float> empty_out;
+
+  for (const bool enabled : {false, true}) {
+    SCOPED_TRACE(enabled ? "enabled" : "disabled");
+    detector_.set_enabled(enabled);
+    EXPECT_NO_THROW(detector_.process(empty_in, empty_out));
+    EXPECT_EQ(detector_.get_pitch_hz(), dsp::PITCH_NOT_DETECTED);
+  }
+
+  // The no-op left the detector fully operational afterwards.
+  detector_.set_enabled(true);
+  feed(make_sine(440.0));
+  expect_pitch_near(detector_.get_pitch_hz(), 440.0);
+}
+
+TEST_F(PitchDetectorTest, NonFiniteSamplesNeverYieldAnInvalidPitch) {
+  const std::array<float, 4> corrupt{
+      std::numeric_limits<float>::quiet_NaN(),
+      std::numeric_limits<float>::infinity(),
+      -std::numeric_limits<float>::infinity(),
+      0.0f};
+  std::vector<float> input(SIGNAL_SIZE);
+  for (std::size_t n = 0; n < input.size(); ++n) {
+    input[n] = corrupt[n % corrupt.size()];
+  }
+
+  std::vector<float> output(input.size(), 123.0f);
+  process_blocks(detector_, input, output, BLOCK_SIZE);
+
+  // The audio path is a plain copy: corrupted samples pass through as is.
+  EXPECT_EQ(std::memcmp(input.data(), output.data(),
+                        input.size() * sizeof(float)),
+            0);
+  // The energy gate rejects the window, so the estimate stays a real
+  // number (PITCH_NOT_DETECTED), never NaN or infinity.
+  EXPECT_EQ(detector_.get_pitch_hz(), dsp::PITCH_NOT_DETECTED);
+}
+
+TEST_F(PitchDetectorTest, NearSilenceStaysUndetected) {
+  // 0.5 * 1e-3 of amplitude is a mean square of 1.25e-7, a quarter of the
+  // MIN_SIGNAL_MEAN_SQUARE gate: a well-shaped waveform the detector must
+  // still treat as silence instead of inventing a pitch for it.
+  auto input = make_sine(440.0);
+  for (float& sample : input) {
+    sample *= 1.0e-3f;
+  }
+
+  feed(input);
+
+  EXPECT_EQ(detector_.get_pitch_hz(), dsp::PITCH_NOT_DETECTED);
+}
+
+TEST_F(PitchDetectorTest, DetectsAtBothSearchRangeLimits) {
+  const std::array<double, 2> frequencies{
+      static_cast<double>(dsp::PITCH_MIN_HZ),
+      static_cast<double>(dsp::PITCH_MAX_HZ)};
+
+  for (const double frequency : frequencies) {
+    SCOPED_TRACE(frequency);
+    detector_.reset();
+
+    feed(make_sine(frequency));
+    expect_pitch_near(detector_.get_pitch_hz(), frequency);
+  }
+}
+
+TEST_F(PitchDetectorTest, FrequenciesJustOutsideTheSearchRangeStaySane) {
+  const std::array<double, 2> frequencies{
+      static_cast<double>(dsp::PITCH_MIN_HZ) - 1.0,
+      static_cast<double>(dsp::PITCH_MAX_HZ) + 1.0};
+
+  for (const double frequency : frequencies) {
+    SCOPED_TRACE(frequency);
+    detector_.reset();
+
+    feed(make_sine(frequency));
+
+    // Whatever the estimator does outside its window, the answer is a
+    // real number: either nothing detected or a frequency inside the
+    // searchable band, never a wild value.
+    const float measured = detector_.get_pitch_hz();
+    ASSERT_TRUE(std::isfinite(measured));
+    ASSERT_GE(measured, 0.0f);
+
+    if (measured > 0.0f) {
+      EXPECT_GE(measured, dsp::PITCH_MIN_HZ * 0.9f);
+      EXPECT_LE(measured, dsp::PITCH_MAX_HZ * 1.1f);
+    }
+  }
+}
+
 using PitchSnapshot = dsp::pitch_detector_test_access::Snapshot;
 
 struct PitchDiagnosticCase {

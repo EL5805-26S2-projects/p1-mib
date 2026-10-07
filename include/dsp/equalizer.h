@@ -191,6 +191,8 @@ class equalizer final : public audio_processor<SampleType> {
    * SOS coefficients are *not* recomputed: an extractor depends only on its
    * centre frequency, which never changes, so a slider move is a gain update
    * and nothing more (no allocation, no trigonometry in @c process()).
+   * Non-finite requests (@c NaN or infinity) are ignored and leave the
+   * previous gain in place, so a broken computation cannot poison the bank.
    *
    * @param band     Band index in [0, EQ_NUM_BANDS).
    * @param gain_db  Desired gain for that band, in decibels.
