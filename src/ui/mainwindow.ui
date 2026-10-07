@@ -531,65 +531,102 @@
     <item>
      <widget class="QGroupBox" name="fxGroupBox">
       <property name="title">
-       <string>Time Effects (Echo / Reverb)</string>
+       <string>Time Effects (Rebound / Echo)</string>
       </property>
       <layout class="QFormLayout" name="fxLayout">
        <item row="0" column="0">
-        <widget class="QLabel" name="delayLabel">
+        <widget class="QLabel" name="fxModeLabel">
          <property name="text">
-          <string>Delay (ms):</string>
+          <string>Mode:</string>
          </property>
         </widget>
        </item>
        <item row="0" column="1">
-        <widget class="QSlider" name="delaySlider">
-         <property name="orientation">
-          <enum>Qt::Horizontal</enum>
-         </property>
-         <property name="minimum">
-          <number>10</number>
-         </property>
-         <property name="maximum">
-          <number>1000</number>
-         </property>
-         <property name="value">
-          <number>250</number>
-         </property>
+        <widget class="QComboBox" name="fxModeComboBox">
+         <item>
+          <property name="text">
+           <string>Rebote (FIR)</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>Eco (IIR)</string>
+          </property>
+         </item>
         </widget>
        </item>
        <item row="1" column="0">
-        <widget class="QLabel" name="alphaLabel">
+        <widget class="QLabel" name="delayLabel">
          <property name="text">
-          <string>Feedback (Alpha):</string>
+          <string>Delay:</string>
          </property>
         </widget>
        </item>
        <item row="1" column="1">
-        <widget class="QSlider" name="alphaSlider">
-         <property name="orientation">
-          <enum>Qt::Horizontal</enum>
-         </property>
-         <property name="minimum">
-          <number>0</number>
-         </property>
-         <property name="maximum">
-          <number>100</number>
-         </property>
-         <property name="value">
-          <number>50</number>
+        <layout class="QHBoxLayout" name="delayControlLayout">
+         <item>
+          <widget class="QSlider" name="delaySlider">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="delayValueLabel">
+           <property name="minimumSize">
+            <size>
+             <width>75</width>
+             <height>0</height>
+            </size>
+           </property>
+           <property name="text">
+            <string/>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="alphaLabel">
+         <property name="text">
+          <string>Delayed copy gain (Alpha):</string>
          </property>
         </widget>
        </item>
-      <item row="2" column="0" colspan="2">
-       <widget class="QCheckBox" name="fxBypassCheckBox">
-        <property name="text">
-         <string>Enable Delay / Reverb</string>
-        </property>
-        <property name="checked">
-         <bool>false</bool>
-        </property>
-       </widget>
-      </item>
+       <item row="2" column="1">
+        <layout class="QHBoxLayout" name="alphaControlLayout">
+         <item>
+          <widget class="QSlider" name="alphaSlider">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="alphaValueLabel">
+           <property name="minimumSize">
+            <size>
+             <width>75</width>
+             <height>0</height>
+            </size>
+           </property>
+           <property name="text">
+            <string/>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item row="3" column="0" colspan="2">
+        <widget class="QCheckBox" name="fxBypassCheckBox">
+         <property name="text">
+          <string>Enable Delay</string>
+         </property>
+         <property name="checked">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
       </layout>
      </widget>
     </item>

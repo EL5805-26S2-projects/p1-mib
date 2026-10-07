@@ -43,6 +43,8 @@
 #include "dsp/delay_line.h"
 
 #include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <cstring>
 
 #include "core/audio_types.h"
@@ -66,14 +68,48 @@ delay_line<SampleType>::delay_line() {
 
 template <SampleConcept SampleType>
 void delay_line<SampleType>::on_prepare(
-    [[maybe_unused]] std::size_t sample_rate,
+    std::size_t sample_rate,
     [[maybe_unused]] std::size_t max_block_size) {
+  assert(sample_rate > 0);
+
+  constexpr double milliseconds_per_second = 1000.0;
+  const double maximum_samples = static_cast<double>(sample_rate) * DELAY_MAX_MS / milliseconds_per_second;
+
+  const auto maximum_delay = std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(maximum_samples)));
+
+  history_.resize(maximum_delay + 1);
   reset();
 }
 
 template <SampleConcept SampleType>
 void delay_line<SampleType>::reset() {
-  // TODO: Clear historical buffer contents.
+  std::fill(history_.begin(), history_.end(), SampleType{});
+  write_index_ = 0;
+}
+
+template <SampleConcept SampleType>
+void delay_line<SampleType>::apply_requested_mode() {
+  const delay_mode requested = requested_mode_.load(std::memory_order_relaxed);
+
+  if (requested == active_mode_) {
+    return;
+  }
+
+  reset();
+  active_mode_ = requested;
+}
+
+template <SampleConcept SampleType>
+std::size_t delay_line<SampleType>::delay_samples() const noexcept {
+  assert(history_.size() > 1);
+
+  constexpr double milliseconds_per_second = 1000.0;
+  const double requested_ms = delay_ms_.load(std::memory_order_relaxed);
+  const double samples = requested_ms * static_cast<double>(this->sample_rate()) / milliseconds_per_second;
+
+  const auto rounded = static_cast<std::size_t>(std::round(samples));
+
+  return std::clamp(rounded, std::size_t{1}, history_.size() - 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -82,12 +118,20 @@ void delay_line<SampleType>::reset() {
 
 template <SampleConcept SampleType>
 void delay_line<SampleType>::set_delay_ms(float delay_ms) {
+  if (!std::isfinite(delay_ms)) {
+    return;
+  }
+
   const float clamped = std::clamp(delay_ms, DELAY_MIN_MS, DELAY_MAX_MS);
   delay_ms_.store(clamped, std::memory_order_relaxed);
 }
 
 template <SampleConcept SampleType>
 void delay_line<SampleType>::set_alpha(float alpha) {
+  if (!std::isfinite(alpha)) {
+    return;
+  }
+
   const float clamped = std::clamp(alpha, DELAY_ALPHA_MIN, DELAY_ALPHA_MAX);
   alpha_.store(clamped, std::memory_order_relaxed);
 }
@@ -99,13 +143,42 @@ void delay_line<SampleType>::set_alpha(float alpha) {
 template <>
 void delay_line<float>::process(std::span<const float> in,
                                 std::span<float> out) {
-  if (!enabled_.load(std::memory_order_relaxed)) {
-    std::memcpy(out.data(), in.data(), in.size_bytes());
+  assert(in.size() == out.size());
+
+  if (in.empty()) {
     return;
   }
 
-  // TODO: Implement floating-point delay/reverb algorithm.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  if (!enabled_.load(std::memory_order_relaxed)) {
+    if (in.data() != out.data()) {
+      std::memcpy(out.data(), in.data(), in.size_bytes());
+    }
+    return;
+  }
+
+  assert(history_.size() > 1);
+  apply_requested_mode();
+
+  const std::size_t delay = delay_samples();
+  const std::size_t capacity = history_.size();
+  const float alpha = alpha_.load(std::memory_order_relaxed);
+  const bool echo = active_mode_ == delay_mode::echo;
+  const float input_gain = echo ? 1.0f - alpha : 1.0f;
+
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const std::size_t read_index = write_index_ >= delay ? write_index_ - delay : capacity - (delay - write_index_);
+
+    const float input = in[i];
+    const float delayed = history_[read_index];
+    const float output = input_gain * input + alpha * delayed;
+
+    out[i] = output;
+    history_[write_index_] = echo ? output : input;
+
+    if (++write_index_ == capacity) {
+      write_index_ = 0;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

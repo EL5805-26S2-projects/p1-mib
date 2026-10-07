@@ -166,8 +166,9 @@ class MainWindow : public QMainWindow {
   void on_volumeCheckBox_toggled(bool checked);
   void on_volumeSlider_valueChanged(int value);
 
-  // Delay / reverb controls
+  // Delay controls
   void on_fxBypassCheckBox_toggled(bool checked);
+  void on_fxModeComboBox_currentIndexChanged(int index);
   void on_delaySlider_valueChanged(int value);
   void on_alphaSlider_valueChanged(int value);
 
@@ -238,6 +239,8 @@ class MainWindow : public QMainWindow {
 
   void initialize_synth_controls();
   void initialize_hum_controls();
+
+  void initialize_delay_controls();
 
   std::unique_ptr<Ui::MainWindow> ui;
 
