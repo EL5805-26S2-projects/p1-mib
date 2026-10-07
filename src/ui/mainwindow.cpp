@@ -48,6 +48,7 @@
 #include <QLabel>
 #include <QStatusBar>
 #include <QString>
+#include <QSignalBlocker>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -66,6 +67,12 @@ constexpr double REFERENCE_NOTE_HZ = 440.0;
 constexpr int REFERENCE_NOTE_NUMBER = 69;
 constexpr int NOTES_PER_OCTAVE = 12;
 constexpr double CENTS_PER_OCTAVE = 1200.0;
+
+constexpr int ALPHA_SLIDER_SCALE = 100;
+constexpr int INITIAL_DELAY_MS = 250;
+constexpr int INITIAL_ALPHA_PERCENT = 50;
+constexpr int REBOUND_MODE_INDEX = 0;
+constexpr int ECHO_MODE_INDEX = 1;
 
 constexpr std::array<const char*, NOTES_PER_OCTAVE> NOTE_NAMES{
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -141,8 +148,6 @@ MainWindow::MainWindow(std::string_view backend_name, std::size_t sample_rate,
     eq_->set_enabled(ui->eqBypassCheckBox->isChecked());
   if (volume_)
     volume_->set_enabled(ui->volumeCheckBox->isChecked());
-  if (fx_)
-    fx_->set_enabled(ui->fxBypassCheckBox->isChecked());
   if (pitch_)
     pitch_->set_enabled(ui->pitchBypassCheckBox->isChecked());
 
@@ -165,6 +170,7 @@ MainWindow::MainWindow(std::string_view backend_name, std::size_t sample_rate,
 
   initialize_synth_controls();
   initialize_hum_controls();
+  initialize_delay_controls();
 
   // Watch filePathEdit for Return/Enter so the key modifiers can be read;
   // see eventFilter().
@@ -331,8 +337,33 @@ void MainWindow::on_volumeSlider_valueChanged(int value) {
 }
 
 // ---------------------------------------------------------------------------
-// Delay / reverb slots
+// Delay controls
 // ---------------------------------------------------------------------------
+
+void MainWindow::initialize_delay_controls() {
+  {
+    const QSignalBlocker delay_blocker(ui->delaySlider);
+    const QSignalBlocker alpha_blocker(ui->alphaSlider);
+    const QSignalBlocker mode_blocker(ui->fxModeComboBox);
+
+    ui->delaySlider->setRange(
+        static_cast<int>(dsp::DELAY_MIN_MS),
+        static_cast<int>(dsp::DELAY_MAX_MS));
+    ui->delaySlider->setValue(INITIAL_DELAY_MS);
+
+    ui->alphaSlider->setRange(
+        static_cast<int>(std::lround(dsp::DELAY_ALPHA_MIN * ALPHA_SLIDER_SCALE)),
+        static_cast<int>(std::lround(dsp::DELAY_ALPHA_MAX * ALPHA_SLIDER_SCALE)));
+    ui->alphaSlider->setValue(INITIAL_ALPHA_PERCENT);
+
+    ui->fxModeComboBox->setCurrentIndex(REBOUND_MODE_INDEX);
+  }
+
+  on_fxModeComboBox_currentIndexChanged(ui->fxModeComboBox->currentIndex());
+  on_delaySlider_valueChanged(ui->delaySlider->value());
+  on_alphaSlider_valueChanged(ui->alphaSlider->value());
+  on_fxBypassCheckBox_toggled(ui->fxBypassCheckBox->isChecked());
+}
 
 void MainWindow::on_fxBypassCheckBox_toggled(bool checked) {
   if (fx_) {
@@ -340,17 +371,36 @@ void MainWindow::on_fxBypassCheckBox_toggled(bool checked) {
   }
 }
 
+void MainWindow::on_fxModeComboBox_currentIndexChanged(int index) {
+  if (index != REBOUND_MODE_INDEX && index != ECHO_MODE_INDEX) {
+    return;
+  }
+
+  const bool echo = index == ECHO_MODE_INDEX;
+
+  if (fx_) {
+    fx_->set_mode(echo ? dsp::delay_mode::echo : dsp::delay_mode::rebound);
+  }
+
+  ui->alphaLabel->setText( echo ? tr("Feedback (Alpha):") : tr("Delayed copy gain (Alpha):"));
+}
+
 void MainWindow::on_delaySlider_valueChanged(int value) {
   if (fx_) {
     fx_->set_delay_ms(static_cast<float>(value));
   }
+
+  ui->delayValueLabel->setText(tr("%1 ms").arg(value));
 }
 
 void MainWindow::on_alphaSlider_valueChanged(int value) {
+  const float alpha = static_cast<float>(value) / ALPHA_SLIDER_SCALE;
+
   if (fx_) {
-    // Alpha slider range: [0, 100] maps to [0.0, 0.99].
-    fx_->set_alpha(static_cast<float>(value) / 100.0f);
+    fx_->set_alpha(alpha);
   }
+
+  ui->alphaValueLabel->setText(QString::number(alpha, 'f', 2));
 }
 
 // ---------------------------------------------------------------------------
