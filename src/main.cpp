@@ -64,6 +64,7 @@
 #include "dsp/audio_probe.h"
 #include "dsp/delay_line.h"
 #include "dsp/equalizer.h"
+#include "dsp/hum_filter.h"
 #include "dsp/pitch_detector.h"
 #include "dsp/tone_synth.h"
 #include "dsp/volume.h"
@@ -178,21 +179,31 @@ int main(int argc, char* argv[]) {
   // -----------------------------------------------------------------------
   // 5. Construct DSP stages
   //
-  // Pipeline order: equalizer → volume → delay → pitch → tone_synth → probe
+  // Pipeline order: hum → equalizer → volume → delay → pitch → tone_synth →
+  //                 probe
   //
   // The probe must be the LAST stage so it taps the fully processed
   // signal for oscilloscope display.  All other stages may be reordered
   // by students as part of the lab experiments.
   //
+  // Why the hum filter goes first:
+  //   - The equalizer can add +10 dB or more on the low bands, which would
+  //     amplify any residual mains hum instead of removing it.
+  //   - The delay line stores the hum in its taps and re-emits it, so
+  //     filtering afterwards would leave the interference in the echo.
+  //   - The pitch detector measures the fundamental of its input; a strong
+  //     50/60 Hz component drags the estimate away from the note.
+  //
   // Architecture note:
-  //   - dsp::cascade is a value-type helper (no vtable).  It is owned
-  //     internally by dsp::equalizer and must NOT be added to the
-  //     pipeline directly.
+  //   - dsp::equalizer owns its parallel bank internally (dsp::filter_bank)
+  //     and is added here as a single stage; the bank is not itself a
+  //     pipeline stage.
   //   - Every stage added here is a concrete dsp::audio_processor
   //     subclass (has a vtable).  The vtable dispatch overhead occurs
   //     once per block per stage — negligible compared to the per-sample
   //     arithmetic inside each stage.
   // -----------------------------------------------------------------------
+  auto hum = std::make_shared<dsp::hum_filter<float>>();
   auto eq = std::make_shared<dsp::equalizer<float>>();
   auto vol = std::make_shared<dsp::volume<float>>();
   auto fx = std::make_shared<dsp::delay_line<float>>();
@@ -204,6 +215,7 @@ int main(int argc, char* argv[]) {
 
   auto probe = std::make_shared<dsp::audio_probe<float>>(4096);
 
+  pipeline->add_stage(hum);
   pipeline->add_stage(eq);
   pipeline->add_stage(vol);
   pipeline->add_stage(fx);
@@ -252,7 +264,7 @@ int main(int argc, char* argv[]) {
   // MainWindow::is_alive's Doxygen for why this is a predicate rather
   // than a reference to the engine itself.
   MainWindow w(backend_name, engine->sample_rate(), engine->buffer_size(),
-               source, eq, vol, fx, pitch, synth, probe,
+               source, hum, eq, vol, fx, pitch, synth, probe,
                [eng = engine.get()] { return eng->is_alive(); });
   if (!initial_file.empty()) {
     w.set_file_path(initial_file);
