@@ -1,0 +1,108 @@
+================================================================================
+MANIFIESTO DE USO DE INTELIGENCIA ARTIFICIAL (IA_manifest.txt)
+DECLARACIÓN DE TRANSPARENCIA
+================================================================================
+
+Proyecto : P1 — Procesamiento Digital de Señales (DSP) en C++20 / Qt 6
+Equipo   : Mariano Mora, Jose Barquero
+Fecha    : Octubre 2026
+
+--------------------------------------------------------------------------------
+1. RESUMEN EJECUTIVO
+--------------------------------------------------------------------------------
+
+El presente documento declara el uso de herramientas de Inteligencia Artificial
+Generativa durante todo el ciclo de vida del desarrollo del proyecto de DSP:
+arquitectura, investigación, implementación, pruebas unitarias y documentación
+técnica.
+
+Las herramientas de IA se utilizaron de forma asistida, es decir, como
+amplificadores de capacidad del equipo: la conceptualización, el criterio de
+diseño, las decisiones de arquitectura y la validación final fueron siempre
+actividades humanas. Todo el código generado o asistido por IA fue revisado,
+comprendido y validado manualmente por los integrantes del equipo antes de
+integrarse al repositorio. Bajo ninguna circunstancia la IA constituyó una
+fuente de verdad ni sustituyó la comprensión teórica de los algoritmos de audio
+por parte del equipo.
+
+--------------------------------------------------------------------------------
+2. METODOLOGÍA DE TRABAJO POR INTEGRANTE
+--------------------------------------------------------------------------------
+
+2.1. Mariano Mora — Flujo de Trabajo Arquitectural y Ejecutor
+
+  Soberanía y Prompt Engineering (Google Gemini)
+    Utilizado como Arquitecto de Software y Prompt Engineer. Gemini se empleó
+    para conceptualizar estrategias de diseño DSP, resolver conflictos
+    matemáticos de arquitectura (ej. respuesta plana en banco de filtros
+    paralelo vs. serie), estructurar prompts de alta exigencia (SOLID, DRY,
+    SSOT, TDD, restricciones de tiempo real estricto) y guiar la integración
+    quirúrgica en la interfaz gráfica (Qt).
+
+  Rol Ejecutor (Agente de IA / Agentic AI)
+    Utilizado como Agente Ejecutor de Código. Recibió las directivas y prompts
+    estructurados para la codificación en C++20 de módulos clave (filter_bank,
+    equalizer, hum_filter), la adición de controles en la GUI de Qt, la
+    creación de pruebas unitarias TDD y la generación de documentación técnica
+    en /documentation/implementation/.
+
+2.2. Jose Barquero — Flujo de Investigación e Implementación Asistida
+
+  Investigación Teórica y Conceptualización (Google Gemini)
+    Utilizado para investigar posibles estrategias de implementación del
+    detector de tono (pitch detector), la derivación matemática y explicación
+    teórica de los algoritmos y el funcionamiento de la autocorrelación.
+
+  Desarrollo, Pruebas y Depuración (ChatGPT 6.1 Astra Light)
+    Utilizado para la asistencia en la implementación de los algoritmos clave:
+    biquad, cascade, pitch_detector, sintetizador y delay_line. También asistió
+    en la creación de sus pruebas unitarias correspondientes, verificación de
+    resultados obtenidos, depuración de errores de implementación y
+    refactorización para la mejora continua del código.
+
+--------------------------------------------------------------------------------
+3. CONTROL DE CALIDAD, CRITERIO DE TIEMPO REAL Y SUPERVISIÓN HUMANA
+--------------------------------------------------------------------------------
+
+  Verificación Humana del Código
+    Se declara explícitamente que todo el código generado por IA fue revisado,
+    comprendido y validado manualmente por los integrantes del equipo antes de
+    integrarse al repositorio. Las revisiones de código, la interpretación de
+    los resultados de las pruebas y la aprobación de los commits corresponden
+    íntegramente al equipo.
+
+  Garantía de Restricciones del Sistema
+    El equipo garantizó manualmente que el código generado respetara las
+    restricciones estrictas de DSP en tiempo real:
+      - Cero asignación dinámica de memoria dentro de process().
+      - Ejecución lock-free en el camino de procesamiento.
+      - Vectorización SIMD/AVX2 en los núcleos de cómputo.
+      - Ausencia de clicks/pop en la conmutación de bypass.
+    Asimismo, el código supera los análisis estáticos con clang-tidy y
+    clang-format, y las verificaciones dinámicas con Valgrind y los
+    Sanitizers de compilador (AddressSanitizer, UndefinedBehaviorSanitizer y
+    LeakSanitizer), con resultados de 0 fugas y 0 errores sobre la suite
+    completa de pruebas.
+
+--------------------------------------------------------------------------------
+4. CONCLUSIONES E IMPACTO EN EL DESARROLLO
+--------------------------------------------------------------------------------
+
+El uso coordinado de IA aceleró el ciclo de desarrollo del proyecto sin
+comprometer el rigor ingenieril ni la calidad del software: las herramientas
+absorbieron la mecánica de implementación y la redacción de pruebas, mientras
+el equipo mantuvo la soberanía sobre el diseño de arquitectura, la selección de
+algoritmos DSP y todos los criterios de aceptación.
+
+Más importante aún, el equipo preservó una comprensión teórica profunda de los
+algoritmos de audio: la autocorrelación, las respuestas en frecuencia de los
+biquads y la dinámica de los filtros se estudiaron, derivaron y validaron de
+manera humana, y cada resultado numérico generado con asistencia de IA fue
+contrastado contra referencias de doble precisión antes de darlo por bueno.
+
+La IA, en este proyecto, funcionó como una extensión de capacidad del equipo y
+nunca como un sustituto de su criterio.
+
+================================================================================
+Fin de manifiesto — IA_manifest.txt
+================================================================================
