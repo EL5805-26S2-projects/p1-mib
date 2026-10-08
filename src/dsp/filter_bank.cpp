@@ -40,6 +40,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación del banco de filtros paralelo: geometría de ramas, recombinación escalar
+ * de referencia y kernels AVX2/Q1.15 para la suma ponderada de las B ramas.
+ *
+ * Generado por: Agentic de OpenCode
+ * Guiado por: Mariano Mora
+ * Razón guía: Concentra la suma de ramas en un único acumulador AVX2 (una carga alineada y
+ * una FMA por cada ocho muestras) sobre el arena preasignado, con recorrido escalar como
+ * fallback y para Q1.15; el orden de sumado izquierda-a-derecha se mantiene idéntico entre
+ * rutas escalar y SIMD para que el resultado sea determinista y no haya asignaciones ni
+ * excepciones dentro de process(), cumpliendo el presupuesto de tiempo real.
+ */
+
 #include "dsp/filter_bank.h"
 
 #include <algorithm>

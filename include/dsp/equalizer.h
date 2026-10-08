@@ -40,6 +40,19 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Ecualizador gráfico paralelo de 10 bandas construido sobre dsp::filter_bank:
+ * out = dry + sum_b (A_b - 1) * E_b(x), con una rama dry de ganancia unitaria.
+ *
+ * Generado por: Agentic de OpenCode
+ * Guiado por: Mariano Mora
+ * Razón guía: La estructura paralela con rama dry hace que la respuesta a 0 dB sea
+ * exactamente una copia de la entrada (planicidad con 0.000 dB de error en lugar de
+ * depender de la interferencia entre extractores) y que cada banda entregue exactamente
+ * la ganancia pedida en su centro; al no ser una cascada, cada banda se aísla sin
+ * distorsión de fase acumulada y la suma se reutiliza el arena SIMD y la ruta en tiempo
+ * real ya validados del banco de filtros.
+ */
+
 #ifndef EQUALIZER_H
 #define EQUALIZER_H
 

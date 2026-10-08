@@ -40,6 +40,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Banco de filtros paralelo: B ramas con estado propio cuyas salidas se suman en
+ * un arena SIMD preasignado (AVX2), con configuración y streaming claramente separados.
+ *
+ * Generado por: Agentic de OpenCode
+ * Guiado por: Mariano Mora
+ * Razón guía: Separa la fase de configuración (donde se permite alojar memoria) de la fase
+ * de streaming en tiempo real, y almacena las salidas de las ramas en un arena alineado a
+ * 32 bytes para que process() sea lock-free, sin asignaciones dinámicas y de costo acotado:
+ * la geometría precalculada elimina trabajo indeterminado en el camino caliente y permite
+ * vectorizar la recombinación de las ramas.
+ */
+
 #ifndef FILTER_BANK_H
 #define FILTER_BANK_H
 

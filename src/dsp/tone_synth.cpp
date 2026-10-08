@@ -4,6 +4,17 @@
  *
  */
 
+/* Generación senoidal por acumulación de fase con envoltura en 2π, rampa suavizada de
+ * frecuencia y mezcla con la señal de entrada.
+ *
+ * Generado por: ChatGPT 6.1 Astra Light
+ * Guiado por: Jose Barquero
+ * Razón guía: La acumulación de fase con restas de 2π (en lugar de fmod) preserva la
+ * continuidad de la onda, evitando discontinuidades y clicks al cambiar de frecuencia; la
+ * rampa de transición suaviza los saltos de parámetro y process() opera solo sobre estado
+ * preasignado, sin alojar memoria, para cumplir las restricciones de tiempo real.
+ */
+
 #include "dsp/tone_synth.h"
 
 #include <algorithm>

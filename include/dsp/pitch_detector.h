@@ -40,6 +40,17 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Etapa transparente de detección de tono: pasa el audio sin modificar mientras estima la
+ * frecuencia fundamental f0 y la publica en una variable atómica para la GUI.
+ *
+ * Generado por: ChatGPT 6.1 Astra Light
+ * Guiado por: Jose Barquero
+ * Razón guía: Al ser una etapa de análisis pasivo, la estimación se expone en un
+ * std::atomic que la GUI lee periódicamente sin bloquear el hilo de audio; los buffers de
+ * ventana se asignan únicamente en prepare() (fuera del camino caliente) y process()
+ * tiene costo acotado por muestra para respetar las restricciones de tiempo real.
+ */
+
 #ifndef PITCH_DETECTOR_H
 #define PITCH_DETECTOR_H
 

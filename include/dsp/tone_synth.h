@@ -4,6 +4,16 @@
  *
  */
 
+/* Interfaz del sintetizador de tono: especializaciones float y Q1.15 con parámetros
+ * atómicos de frecuencia, mezcla y habilitación.
+ *
+ * Generado por: ChatGPT 6.1 Astra Light
+ * Guiado por: Jose Barquero
+ * Razón guía: Los parámetros que la GUI modifica (frecuencia, mezcla, enable) se exponen
+ * como atómicos para actualizarse sin bloquear el hilo de audio, y la fase se acumula en
+ * double para minimizar la deriva numérica en sesiones de síntesis prolongadas.
+ */
+
 #ifndef TONE_SYNTH_H
 #define TONE_SYNTH_H
 

@@ -40,6 +40,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación del ecualizador: aplicación de ganancias por banda sobre el banco
+ * paralelo, control de bypass y manejo de valores no finitos.
+ *
+ * Generado por: Agentic de OpenCode
+ * Guiado por: Mariano Mora
+ * Razón guía: Las ganancias se validan y limitan a un rango acotado antes de tocar los
+ * coeficientes (descartando NaN/Inf que std::clamp no neutraliza) para que un parámetro
+ * corrupto no propague valores no finitos al camino de audio; el bypass es transparente
+ * y todo el proceso trabaja sobre buffers preasignados, sin alojar memoria en process(),
+ * de modo que la etapa sigue siendo apta para tiempo real.
+ */
+
 #include "dsp/equalizer.h"
 
 #include <algorithm>

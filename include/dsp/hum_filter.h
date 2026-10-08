@@ -40,6 +40,19 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Filtro de rechazo del zumbido de red (50/60 Hz): cascada de trampas de segundo orden
+ * con mezcla seca/únida ramped y parámetros atómicos seguros entre hilos.
+ *
+ * Generado por: Agentic de OpenCode
+ * Guiado por: Mariano Mora
+ * Razón guía: Rechaza la fundamental de red y sus primeros armonicos con una cascada de
+ * notches de segundo orden en vez de una forma directa general, para mantener coeficientes
+ * estables y estado acotado por sección; la mezcla continua seca/filtrada con rampa evita
+ * clicks al conmutar bypass, y enabled/frecuencia/ancho de banda son atómicos para que la
+ * GUI los actualice sin bloquear el hilo de audio, con todo el estado preasignado en
+ * prepare() y sin memoria dinámica dentro de process().
+ */
+
 #ifndef HUM_FILTER_H
 #define HUM_FILTER_H
 

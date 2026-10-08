@@ -41,6 +41,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación de la estimación de f0: suavizado de la ventana, diferencia normalizada
+ * (YIN) y selección del período con umbral y refinamiento.
+ *
+ * Generado por: ChatGPT 6.1 Astra Light
+ * Guiado por: Jose Barquero
+ * Razón guía: Estima el período fundamental con la función de diferencia normalizada
+ * (YIN) sobre una ventana deslizante que avanza un cuarto de su longitud, distribuyendo
+ * el análisis entre bloques con costo acotado en vez de recorrer toda la señal; el
+ * suavizado previo reduce el ruido y el umbral con refinamiento por descenso descartan
+ * picos espurios, sin asignar memoria dentro de process().
+ */
+
 #include "dsp/pitch_detector.h"
 
 #include <algorithm>
