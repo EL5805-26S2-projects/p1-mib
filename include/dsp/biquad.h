@@ -40,6 +40,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación del filtro biquad: procesamiento IIR de segundo orden en float
+ * con SIMD y look-ahead, y especialización Q1.15 con historial independiente.
+ *
+ * Generado por: Agentic de OpenCode; ChatGPT 6.1 Astra Light (especialización Q15)
+ * Guiado por: Mariano Mora; Jose Barquero (especialización Q15)
+ * Razón guía: Apoyo en la generación de código y en la verificación del funcionamiento
+ * del filtrado, la normalización de coeficientes y la conservación del historial entre
+ * bloques. Para la especialización Q15, asistencia en la implementación y revisión de
+ * la forma directa I con acumulación de productos en 64 bits, redondeo y saturación
+ * de la salida, manteniendo su estado separado del procesamiento en float.
+ */
+
 #ifndef BIQUAD_H
 #define BIQUAD_H
 

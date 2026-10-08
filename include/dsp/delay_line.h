@@ -40,6 +40,19 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación de la línea de retardo: historial circular y procesamiento en
+ * float de los modos rebote y eco, con parámetros de retardo y ganancia ajustables.
+ *
+ * Generado por: ChatGPT 6.1 Astra Light
+ * Guiado por: Jose Barquero
+ * Razón guía: Apoyo en la generación de código y en la verificación del funcionamiento
+ * del buffer circular, la conversión del retardo de milisegundos a muestras y la mezcla
+ * de la señal retardada. Se revisó el almacenamiento de la entrada en modo rebote y de
+ * la salida realimentada en modo eco, el reinicio del historial al cambiar de modo y
+ * la validación de parámetros finitos dentro de sus límites. El historial se reserva
+ * en la preparación; la especialización Q15 permanece como copia de la entrada.
+ */
+
 #ifndef DELAY_LINE_H
 #define DELAY_LINE_H
 

@@ -40,6 +40,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación de la cascada de filtros: encadenamiento de secciones biquad
+ * mediante buffers alternos y procesamiento de bloques en float y Q1.15.
+ *
+ * Generado por: Agentic de OpenCode; ChatGPT 6.1 Astra Light (especialización Q15)
+ * Guiado por: Mariano Mora; Jose Barquero (especialización Q15)
+ * Razón guía: Apoyo en la generación de código y en la verificación de la carga de
+ * matrices SOS, el orden de las secciones y la conservación del estado entre bloques.
+ * Para Q15, asistencia en la adaptación y revisión del encadenamiento de biquads en
+ * punto fijo. Los buffers se reservan durante la preparación y los bloques que superan
+ * su capacidad se procesan sobre la salida, sin reservar memoria en process().
+ */
+
 #ifndef CASCADE_H
 #define CASCADE_H
 
