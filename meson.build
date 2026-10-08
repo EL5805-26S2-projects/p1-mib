@@ -187,6 +187,7 @@ if gtest.found()
     'tests/test_biquad.cpp',
     'tests/test_fixed_point.cpp',
     'tests/test_biquad_reference.cpp',
+    'tests/test_biquad_q15.cpp',
     'tests/test_pitch_detector.cpp',
     'tests/test_tone_synth.cpp',
     'tests/test_hum_filter.cpp',
