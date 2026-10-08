@@ -69,6 +69,21 @@ namespace {
 
 /// Sum squared differences using double-precision SIMD accumulators.
 /// Requires AVX2 support on the execution target.
+/**
+ * @brief Calcula la suma de diferencias al cuadrado entre dos secuencias.
+ * @details Convierte las muestras float a double y procesa grupos de ocho con
+ * AVX2, usando dos acumuladores vectoriales. Reduce sus componentes a una suma
+ * escalar y procesa individualmente las muestras restantes. Esta suma mide la
+ * semejanza entre una ventana y su copia desplazada para el cálculo de YIN.
+ * @param[in] first Inicio de la primera secuencia de muestras.
+ * @param[in] second Inicio de la segunda secuencia de muestras.
+ * @param[in] count Cantidad de pares de muestras que se comparan.
+ * @return Suma de (first[j] - second[j]) al cuadrado para los pares indicados.
+ * @pre Ambos punteros permiten leer al menos count muestras; pueden solaparse
+ *     y no requieren alineación especial.
+ * @pre El procesador de ejecución soporta AVX2; no hay selección alternativa
+ *     de implementación en esta función.
+ */
 [[gnu::target("avx2")]]
 double squared_difference_avx2(const float* first, const float* second, std::size_t count) noexcept {
   constexpr std::size_t group_size = 8;
@@ -107,11 +122,32 @@ double squared_difference_avx2(const float* first, const float* second, std::siz
 // Lifecycle — generic across both sample types
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Construye el detector con el análisis vacío y sin tono detectado.
+ * @details Llama a reset() para inicializar contadores, buffers existentes y
+ * la frecuencia publicada. La reserva de las ventanas se realiza posteriormente
+ * al preparar el procesador mediante on_prepare().
+ * @tparam SampleType Tipo de muestra admitido por SampleConcept.
+ */
 template <SampleConcept SampleType>
 pitch_detector<SampleType>::pitch_detector() {
   reset();
 }
 
+/**
+ * @brief Dimensiona las ventanas y los límites de análisis para la tasa de audio.
+ * @details Convierte PITCH_MIN_HZ y PITCH_MAX_HZ en límites de período con
+ * margen de una muestra y calcula la longitud de la media móvil. Escala la
+ * ventana de referencia según sample_rate y garantiza espacio para comparar
+ * los retardos requeridos tras el suavizado. Fija el avance entre análisis
+ * como un cuarto de la ventana, con mínimo de una muestra, reserva los buffers
+ * y llama a reset() para descartar el análisis anterior.
+ * @param[in] sample_rate Frecuencia de muestreo en Hz, mayor que cero.
+ * @param[in] max_block_size Tamaño máximo del bloque, mayor que cero; se valida
+ *     pero no interviene en el dimensionamiento de las ventanas.
+ * @throws std::invalid_argument Si alguno de los dos parámetros es cero.
+ * @note Puede reasignar memoria; corresponde a la preparación del procesador.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::on_prepare(
     std::size_t sample_rate, std::size_t max_block_size) {
@@ -147,6 +183,13 @@ void pitch_detector<SampleType>::on_prepare(
   reset();
 }
 
+/**
+ * @brief Borra el historial de análisis y publica que no se ha detectado tono.
+ * @details Reinicia los índices y contadores, llena de ceros las ventanas y
+ * las diferencias sin normalizar, y de unos las diferencias normalizadas.
+ * Publica PITCH_NOT_DETECTED con orden de memoria release. Conserva los tamaños
+ * de los buffers, la geometría preparada y el estado de habilitación.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::reset() {
   reset_analysis_state();
@@ -161,6 +204,12 @@ void pitch_detector<SampleType>::reset() {
   pitch_hz_.store(PITCH_NOT_DETECTED, std::memory_order_release);
 }
 
+/**
+ * @brief Reinicia únicamente la posición de escritura y los contadores.
+ * @details Sitúa la próxima escritura al inicio del historial y exige reunir
+ * una ventana completa antes del siguiente análisis. No borra muestras,
+ * redimensiona buffers ni modifica por sí sola la frecuencia publicada.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::reset_analysis_state() noexcept {
   write_position_ = 0;
@@ -168,6 +217,17 @@ void pitch_detector<SampleType>::reset_analysis_state() noexcept {
   samples_since_analysis_ = 0;
 }
 
+/**
+ * @brief Inserta una muestra en el historial circular y señala cuándo analizar.
+ * @details Avanza la posición de escritura con retorno al inicio del buffer.
+ * Durante el llenado inicial habilita el análisis al completar la ventana;
+ * después lo habilita cada hop_size_ muestras nuevas, reiniciando el contador
+ * de avance. Las muestras más antiguas se sobrescriben al circular.
+ * @param[in] sample Muestra de entrada que se incorpora al historial.
+ * @return true al completar la primera ventana o el avance entre análisis;
+ *     false mientras aún faltan muestras.
+ * @pre history_ contiene almacenamiento preparado y hop_size_ es positivo.
+ */
 template <SampleConcept SampleType>
 bool pitch_detector<SampleType>::append_sample(float sample) noexcept {
   assert(!history_.empty());
@@ -193,6 +253,15 @@ bool pitch_detector<SampleType>::append_sample(float sample) noexcept {
   return true;
 }
 
+/**
+ * @brief Copia el historial circular en orden cronológico para analizarlo.
+ * @details La posición de la próxima escritura identifica la muestra más
+ * antigua cuando el historial está lleno. Copia primero desde esa posición
+ * hasta el final y luego el tramo inicial, dejando en analysis_window_ las
+ * muestras desde la más antigua hasta la más reciente, sin alterar el historial.
+ * @pre El historial está completamente lleno y analysis_window_ tiene el
+ *     mismo tamaño que history_.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::copy_analysis_window() noexcept {
   assert(samples_collected_ == history_.size());
@@ -208,6 +277,14 @@ void pitch_detector<SampleType>::copy_analysis_window() noexcept {
               analysis_window_.data() + first_part_size);
 }
 
+/**
+ * @brief Comprueba si la ventana tiene energía suficiente para buscar un tono.
+ * @details Acumula los cuadrados de las muestras en double y calcula su media,
+ * sin extraer la raíz cuadrada. Rechaza una ventana vacía, una media no finita
+ * o un nivel inferior a MIN_SIGNAL_MEAN_SQUARE.
+ * @return true si la potencia media es finita y alcanza el umbral; false
+ *     en caso contrario. No comprueba por sí sola la periodicidad de la señal.
+ */
 template <SampleConcept SampleType>
 bool pitch_detector<SampleType>::has_signal() const noexcept {
   if (analysis_window_.empty()) {
@@ -227,6 +304,16 @@ bool pitch_detector<SampleType>::has_signal() const noexcept {
          mean_square >= MIN_SIGNAL_MEAN_SQUARE;
 }
 
+/**
+ * @brief Suaviza la ventana mediante una media móvil de longitud fija.
+ * @details Calcula la suma del primer grupo de smoothing_size_ muestras y
+ * la actualiza añadiendo la muestra entrante y restando la saliente. Guarda
+ * cada promedio en smoothed_window_, usando únicamente grupos completos y
+ * sin modificar analysis_window_. La salida tiene N - smoothing_size_ + 1
+ * muestras para una entrada de N muestras.
+ * @pre smoothing_size_ es positivo, cabe en la ventana de análisis y el
+ *     buffer de salida tiene exactamente la longitud indicada.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::smooth_analysis_window() noexcept {
   assert(smoothing_size_ > 0);
@@ -249,6 +336,18 @@ void pitch_detector<SampleType>::smooth_analysis_window() noexcept {
   }
 }
 
+/**
+ * @brief Calcula la función de diferencia de YIN sobre la ventana suavizada.
+ * @details Para cada retardo tau desde 1 hasta max_period_ + 1 suma los
+ * cuadrados de las diferencias entre muestras separadas por tau, mediante
+ * squared_difference_avx2(). Todos los retardos comparan la misma cantidad
+ * de pares: smoothed_window_.size() - (max_period_ + 1). Guarda las sumas en
+ * difference_ y fija la diferencia de retardo cero en cero. El retardo extra
+ * proporciona el vecino derecho para seleccionar y refinar el período máximo.
+ * @pre Los buffers están dimensionados y la ventana suavizada contiene más
+ *     de max_period_ + 1 muestras.
+ * @pre El procesador de ejecución soporta AVX2.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::compute_difference() noexcept {
   const std::size_t max_lag = max_period_ + 1;
@@ -267,6 +366,16 @@ void pitch_detector<SampleType>::compute_difference() noexcept {
   }
 }
 
+/**
+ * @brief Normaliza las diferencias de YIN con su media acumulada.
+ * @details Fija normalized_difference_[0] en uno. Para cada retardo tau
+ * calcula difference_[tau] * tau dividido entre la suma de difference_[1]
+ * a difference_[tau]. Los valores pequeños indican posibles períodos. Si la
+ * suma acumulada no es positiva o no es finita, guarda uno para ese retardo.
+ * Conserva las diferencias originales para el refinamiento posterior.
+ * @pre difference_ no está vacío y ambos buffers de diferencias tienen
+ *     el mismo tamaño.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::normalize_difference() noexcept {
   assert(!difference_.empty());
@@ -288,6 +397,18 @@ void pitch_detector<SampleType>::normalize_difference() noexcept {
   }
 }
 
+/**
+ * @brief Busca el primer mínimo local aceptable de la diferencia normalizada.
+ * @details Recorre los retardos de min_period_ a max_period_. Al encontrar
+ * un valor inferior a YIN_THRESHOLD, recorre toda la región consecutiva bajo
+ * ese umbral y conserva su menor valor. Acepta el candidato si no supera al
+ * vecino izquierdo y es estrictamente menor que el derecho; de lo contrario
+ * continúa con la siguiente región. Así prioriza el primer período aceptable
+ * en lugar de buscar el mínimo global de todos los retardos.
+ * @return Período entero en muestras, o cero si ninguna región cumple.
+ * @pre min_period_ es al menos uno y existen los vecinos de todos los
+ *     candidatos en normalized_difference_.
+ */
 template <SampleConcept SampleType>
 std::size_t pitch_detector<SampleType>::select_period() const noexcept {
   assert(min_period_ >= 1);
@@ -316,6 +437,18 @@ std::size_t pitch_detector<SampleType>::select_period() const noexcept {
   return 0;
 }
 
+/**
+ * @brief Refina un período entero mediante interpolación parabólica.
+ * @details Usa las diferencias sin normalizar del candidato y sus dos vecinos.
+ * Calcula la curvatura left - 2 * center + right y el desplazamiento
+ * 0.5 * (left - right) / curvature. Si la curvatura no es finita o positiva,
+ * o el desplazamiento no es finito o supera una muestra en valor absoluto,
+ * conserva el período entero para evitar un refinamiento inválido.
+ * @param[in] period Retardo entero del mínimo seleccionado, en muestras.
+ * @return Período refinado en muestras, o period convertido a double si
+ *     la interpolación no resulta admisible.
+ * @pre period es positivo y sus vecinos existen en difference_.
+ */
 template <SampleConcept SampleType>
 double pitch_detector<SampleType>::refine_period(
     std::size_t period) const noexcept {
@@ -340,6 +473,17 @@ double pitch_detector<SampleType>::refine_period(
   return static_cast<double>(period) + offset;
 }
 
+/**
+ * @brief Obtiene la frecuencia fundamental a partir del período seleccionado.
+ * @details Busca un candidato con select_period(), lo refina con
+ * refine_period() y divide la frecuencia de muestreo entre el período en
+ * muestras. Rechaza la ausencia de candidato y los períodos o frecuencias
+ * no finitos o no positivos. No modifica la frecuencia atómica publicada.
+ * @return Frecuencia estimada en Hz, o PITCH_NOT_DETECTED si no hay una
+ *     estimación válida.
+ * @pre Las diferencias originales y normalizadas corresponden al análisis
+ *     actual y la geometría del detector está preparada.
+ */
 template <SampleConcept SampleType>
 float pitch_detector<SampleType>::estimate_pitch() const noexcept {
   const std::size_t candidate = select_period();
@@ -362,6 +506,16 @@ float pitch_detector<SampleType>::estimate_pitch() const noexcept {
   return static_cast<float>(frequency);
 }
 
+/**
+ * @brief Ejecuta el análisis de una ventana y publica su frecuencia estimada.
+ * @details Comprueba primero el nivel de señal. Si no alcanza el umbral,
+ * publica PITCH_NOT_DETECTED y termina. En caso contrario suaviza la ventana,
+ * calcula las diferencias de YIN, las normaliza y estima la frecuencia.
+ * Publica el resultado en pitch_hz_ con orden de memoria release, incluyendo
+ * el valor de ausencia de tono cuando no existe un período aceptable.
+ * @pre analysis_window_ contiene la ventana cronológica actual y todos los
+ *     buffers y límites de análisis están preparados.
+ */
 template <SampleConcept SampleType>
 void pitch_detector<SampleType>::analyze_window() noexcept {
   if (!has_signal()) {
@@ -381,6 +535,21 @@ void pitch_detector<SampleType>::analyze_window() noexcept {
 // process() — float specialisation
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Analiza un bloque float y conserva el audio de entrada en la salida.
+ * @details Si está habilitado, incorpora cada muestra al historial y ejecuta
+ * el análisis cuando se completa la ventana inicial o el avance previsto;
+ * un bloque puede producir varios análisis o ninguno. Si está deshabilitado,
+ * reinicia los contadores y publica PITCH_NOT_DETECTED, de modo que al
+ * reactivarlo se deba reunir una ventana nueva. Finalmente copia el audio
+ * con memmove cuando entrada y salida no comparten el mismo inicio.
+ * @param[in] in Bloque de muestras de entrada.
+ * @param[out] out Bloque que recibe el mismo audio; admite procesamiento
+ *     sobre el propio buffer de entrada.
+ * @pre Ambos spans tienen la misma longitud y, si el detector está habilitado,
+ *     sus buffers ya fueron preparados.
+ * @note No reserva memoria durante el procesamiento.
+ */
 template <>
 void pitch_detector<float>::process(std::span<const float> in,
                                     std::span<float> out) {
@@ -409,6 +578,16 @@ void pitch_detector<float>::process(std::span<const float> in,
 // process() — q15_t specialisation
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief Copia el bloque Q1.15 como implementación provisional del detector.
+ * @details Usa memcpy para transferir el audio sin estimar la frecuencia
+ * fundamental ni actualizar el estado de análisis. La detección en punto fijo
+ * está pendiente de implementación.
+ * @param[in] in Bloque de muestras Q1.15 de entrada.
+ * @param[out] out Almacenamiento de destino para las muestras copiadas.
+ * @pre out tiene capacidad para todas las muestras de in y las regiones
+ *     copiadas no se solapan, conforme al contrato de memcpy.
+ */
 template <>
 void pitch_detector<q15_t>::process(std::span<const q15_t> in,
                                     std::span<q15_t> out) {
