@@ -133,7 +133,9 @@ void cascade<SampleType>::process(std::span<const SampleType> in,
   }
 
   if (sections_.empty()) {
-    std::memcpy(out.data(), in.data(), in.size_bytes());
+    if (in.data() != out.data()) {
+      std::memcpy(out.data(), in.data(), in.size_bytes());
+    }
     return;
   }
 
