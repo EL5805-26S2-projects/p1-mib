@@ -154,6 +154,7 @@ class MainWindow : public QMainWindow {
   void on_fxBypassCheckBox_toggled(bool checked);
   void on_delaySlider_valueChanged(int value);
   void on_alphaSlider_valueChanged(int value);
+  void on_fxModeComboBox_currentIndexChanged(int index);
 
   // Pitch detector control
   void on_pitchBypassCheckBox_toggled(bool checked);

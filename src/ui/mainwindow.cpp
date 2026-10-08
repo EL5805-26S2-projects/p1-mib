@@ -95,6 +95,7 @@ MainWindow::MainWindow(std::string_view backend_name,
     volume_->set_enabled(ui->volumeCheckBox->isChecked());
   if (fx_)
     fx_->set_enabled(ui->fxBypassCheckBox->isChecked());
+  on_fxModeComboBox_currentIndexChanged(ui->fxModeComboBox->currentIndex());
   if (pitch_)
     pitch_->set_enabled(ui->pitchBypassCheckBox->isChecked());
 
@@ -259,6 +260,13 @@ void MainWindow::on_alphaSlider_valueChanged(int value) {
   if (fx_) {
     // Alpha slider range: [0, 100] maps to [0.0, 0.99].
     fx_->set_alpha(static_cast<float>(value) / 100.0f);
+  }
+}
+
+void MainWindow::on_fxModeComboBox_currentIndexChanged(int index) {
+  if (fx_) {
+    // Combo box order matches dsp::delay_mode: 0 = echo (IIR), 1 = bounce.
+    fx_->set_mode(static_cast<dsp::delay_mode>(index));
   }
 }
 
