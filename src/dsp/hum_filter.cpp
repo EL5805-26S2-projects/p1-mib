@@ -40,6 +40,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación del filtro de zumbido: secciones trampa de segundo orden, configuración
+ * de armonicos y procesamiento en bloque para float y Q1.15.
+ *
+ * Generado por: Agentic de OpenCode
+ * Guiado por: Mariano Mora
+ * Razón guía: Cada notch se configura con su propia forma numérica de segundo orden
+ * (evitando la forma directa de dsp::biquad por su sensibilidad de desbordamiento), las
+ * secciones se recorren en cascada con costo fijo por muestra y la salida se mezcla con
+ * la señal seca mediante rampa, de modo que process() es determinista, sin asignaciones ni
+ * bloqueos, apto para el camino de audio en tiempo real.
+ */
+
 #include "dsp/hum_filter.h"
 
 #include <algorithm>
