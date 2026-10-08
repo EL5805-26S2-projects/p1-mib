@@ -20,7 +20,6 @@
 #include "dsp/biquad.h"
 #include "dsp/cascade.h"
 
-// AI assistance: OpenAI ChatGPT — nontrivial Q15 benchmark workloads.
 namespace {
 
 constexpr std::size_t kQ15SosWidth = 6;
