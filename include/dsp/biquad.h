@@ -151,8 +151,10 @@ class biquad {
   void set_coefficients(std::initializer_list<SampleType> coeffs);
 
  private:
-  // Numerator (feed-forward) coefficients.
-  SampleType b0_{static_cast<SampleType>(1)};
+  // Numerator coefficients. Q1.15 unity uses its closest representable value.
+  SampleType b0_{std::same_as<SampleType, q15_t>
+                     ? static_cast<SampleType>(fixed_point::Q15_MAX)
+                     : static_cast<SampleType>(1)};
   SampleType b1_{static_cast<SampleType>(0)};
   SampleType b2_{static_cast<SampleType>(0)};
 
@@ -176,6 +178,16 @@ class biquad {
     float y2;  // previous output sample,    y[n-2]
   };
   alignas(32) delay_line delay_{0.0f, 0.0f, 0.0f, 0.0f};
+
+  // Direct Form I history for Q1.15 processing
+  struct q15_delay_line {
+    q15_t x1{0};  // x[n-1]
+    q15_t x2{0};  // x[n-2]
+    q15_t y1{0};  // y[n-1]
+    q15_t y2{0};  // y[n-2]
+  };
+
+  q15_delay_line q15_delay_{};
 
   // Two-step look-ahead constants derived from the feedback coefficients:
   //   y[n+1] = (w[n+1] - a1*w[n]) + alpha*y[n-1] + beta*y[n-2]

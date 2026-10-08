@@ -49,6 +49,8 @@
 #include <cstddef>
 #include <cstring>
 #include <stdexcept>
+#include <algorithm>
+#include <cstdint>
 
 #if defined(__i386__) || defined(__x86_64__)
 #include <immintrin.h>
@@ -63,6 +65,14 @@ namespace dsp {
 // ---------------------------------------------------------------------------
 
 namespace {
+
+// The accumulator has 30 fractional bits. Round once, then saturate.
+// Halfway cases round toward positive infinity, as in mul_q15().
+q15_t quantize_q30(std::int64_t accumulator) noexcept {
+  const std::int64_t rounded = (accumulator + fixed_point::Q30_ROUND_BIAS) >> fixed_point::Q15_FRACTIONAL_BITS;
+
+  return static_cast<q15_t>(std::clamp<std::int64_t>(rounded, fixed_point::Q15_MIN, fixed_point::Q15_MAX));
+}
 
 // Feedforward tap of the transfer function:
 //   w[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2]
@@ -276,6 +286,7 @@ void biquad<SampleType>::reset() {
   // derived from them) are intentionally NOT touched: reset() clears only
   // the filter history, never the configured transfer function.
   delay_ = {};
+  q15_delay_ = {};
 }
 
 // ---------------------------------------------------------------------------
@@ -405,13 +416,34 @@ void biquad<float>::process(std::span<const float> in, std::span<float> out) {
 // ---------------------------------------------------------------------------
 // process() — q15_t specialisation
 // ---------------------------------------------------------------------------
-
 template <>
-void biquad<q15_t>::process(std::span<const q15_t> in, std::span<q15_t> out) {
+void biquad<q15_t>::process(std::span<const q15_t> in,
+                            std::span<q15_t> out) {
   assert(in.size() == out.size());
+  if (in.empty()) {
+    return;
+  }
 
-  // Passthrough fallback until difference equations are implemented.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  const std::int64_t b0 = b0_;
+  const std::int64_t b1 = b1_;
+  const std::int64_t b2 = b2_;
+  const std::int64_t a1 = a1_;
+  const std::int64_t a2 = a2_;
+  auto history = q15_delay_;
+
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    const q15_t input = in[i];
+    const std::int64_t accumulator = b0 * input + b1 * history.x1 + b2 * history.x2 - a1 * history.y1 - a2 * history.y2;
+    const q15_t output = quantize_q30(accumulator);
+
+    history.x2 = history.x1;
+    history.x1 = input;
+    history.y2 = history.y1;
+    history.y1 = output;
+    out[i] = output;
+  }
+
+  q15_delay_ = history;
 }
 
 // ---------------------------------------------------------------------------
