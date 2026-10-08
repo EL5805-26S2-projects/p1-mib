@@ -40,6 +40,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación del filtro biquad: procesamiento IIR de segundo orden en float
+ * con SIMD y look-ahead, y especialización Q1.15 con historial independiente.
+ *
+ * Generado por: Agentic de OpenCode; ChatGPT 6.1 Astra Light (especialización Q15)
+ * Guiado por: Mariano Mora; Jose Barquero (especialización Q15)
+ * Razón guía: Apoyo en la generación de código y en la verificación del funcionamiento
+ * del filtrado, la normalización de coeficientes y la conservación del historial entre
+ * bloques. Para la especialización Q15, asistencia en la implementación y revisión de
+ * la forma directa I con acumulación de productos en 64 bits, redondeo y saturación
+ * de la salida, manteniendo su estado separado del procesamiento en float.
+ */
+
 #ifndef BIQUAD_H
 #define BIQUAD_H
 
@@ -151,8 +163,10 @@ class biquad {
   void set_coefficients(std::initializer_list<SampleType> coeffs);
 
  private:
-  // Numerator (feed-forward) coefficients.
-  SampleType b0_{static_cast<SampleType>(1)};
+  // Numerator coefficients. Q1.15 unity uses its closest representable value.
+  SampleType b0_{std::same_as<SampleType, q15_t>
+                     ? static_cast<SampleType>(fixed_point::Q15_MAX)
+                     : static_cast<SampleType>(1)};
   SampleType b1_{static_cast<SampleType>(0)};
   SampleType b2_{static_cast<SampleType>(0)};
 
@@ -160,6 +174,40 @@ class biquad {
   // Note: a0 is normalised to 1 and is not stored.
   SampleType a1_{static_cast<SampleType>(0)};
   SampleType a2_{static_cast<SampleType>(0)};
+
+  // Past-sample history for the hybrid SIMD + two-step look-ahead engine.
+  //
+  // x1_/x2_ keep x[n-1] / x[n-2] so the feedforward FIR can evaluate x[0]
+  // of a new block; y1_/y2_ keep y[n-1] / y[n-2] so the recursive feedback
+  // can evaluate y[0].  Colocating them in one 32-byte aligned block lets
+  // reset() flush all four floats with a single aligned store.  Only the
+  // biquad<float> specialization reads this state; the q15_t path keeps
+  // its own processing.
+  struct delay_line {
+    float x1;  // most recent input sample,  x[n-1]
+    float x2;  // previous input sample,     x[n-2]
+    float y1;  // most recent output sample, y[n-1]
+    float y2;  // previous output sample,    y[n-2]
+  };
+  alignas(32) delay_line delay_{0.0f, 0.0f, 0.0f, 0.0f};
+
+  // Direct Form I history for Q1.15 processing
+  struct q15_delay_line {
+    q15_t x1{0};  // x[n-1]
+    q15_t x2{0};  // x[n-2]
+    q15_t y1{0};  // y[n-1]
+    q15_t y2{0};  // y[n-2]
+  };
+
+  q15_delay_line q15_delay_{};
+
+  // Two-step look-ahead constants derived from the feedback coefficients:
+  //   y[n+1] = (w[n+1] - a1*w[n]) + alpha*y[n-1] + beta*y[n-2]
+  //   alpha = a1^2 - a2,  beta = a1*a2
+  // Recomputed exactly once per set_coefficients() call and read-only
+  // inside process(), so the hot path never re-derives them.
+  float alpha_{0.0f};
+  float beta_{0.0f};
 
   std::size_t sample_rate_{48000};
 };

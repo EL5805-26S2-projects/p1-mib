@@ -56,6 +56,98 @@
      </widget>
     </item>
     <item>
+     <widget class="QGroupBox" name="humGroupBox">
+      <property name="title">
+       <string>Mains Hum Filter</string>
+      </property>
+      <layout class="QHBoxLayout" name="humLayout">
+       <item>
+        <widget class="QCheckBox" name="humEnabledCheckBox">
+         <property name="text">
+          <string>Remove Mains Hum</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="humFreqLabel">
+         <property name="text">
+          <string>Mains Frequency:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="humFreqComboBox">
+         <property name="toolTip">
+          <string>Fundamental frequency of the mains supply feeding the recording.</string>
+         </property>
+         <item>
+          <property name="text">
+           <string>50 Hz</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>60 Hz</string>
+          </property>
+         </item>
+        </widget>
+       </item>
+       <item>
+        <spacer name="humSpacer">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>40</width>
+           <height>20</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QLabel" name="humBandwidthLabel">
+         <property name="text">
+          <string>Notch Width:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QSlider" name="humBandwidthSlider">
+         <property name="toolTip">
+          <string>Width of each main-harmonic notch. A wider notch tolerates a drifting mains frequency but colours the low end.</string>
+         </property>
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="minimum">
+          <number>1</number>
+         </property>
+         <property name="maximum">
+          <number>20</number>
+         </property>
+         <property name="value">
+          <number>2</number>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="humBandwidthValueLabel">
+         <property name="minimumSize">
+          <size>
+           <width>44</width>
+           <height>0</height>
+          </size>
+         </property>
+         <property name="text">
+          <string>2 Hz</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
      <widget class="QGroupBox" name="eqGroupBox">
       <property name="title">
        <string>Graphic Equalizer</string>
@@ -70,126 +162,306 @@
        </item>
        <item>
         <layout class="QHBoxLayout" name="slidersLayout">
-         <item>
-          <layout class="QVBoxLayout" name="b1Layout">
-           <item>
-            <widget class="QSlider" name="band1Slider">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="minimum">
-              <number>-20</number>
-             </property>
-             <property name="maximum">
-              <number>20</number>
-             </property>
-             <property name="value">
-              <number>0</number>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="b1Label">
-             <property name="text">
-              <string>100Hz</string>
-             </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <layout class="QVBoxLayout" name="b2Layout">
-           <item>
-            <widget class="QSlider" name="band2Slider">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="minimum">
-              <number>-20</number>
-             </property>
-             <property name="maximum">
-              <number>20</number>
-             </property>
-             <property name="value">
-              <number>0</number>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="b2Label">
-             <property name="text">
-              <string>500Hz</string>
-             </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <layout class="QVBoxLayout" name="b3Layout">
-           <item>
-            <widget class="QSlider" name="band3Slider">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="minimum">
-              <number>-20</number>
-             </property>
-             <property name="maximum">
-              <number>20</number>
-             </property>
-             <property name="value">
-              <number>0</number>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="b3Label">
-             <property name="text">
-              <string>2kHz</string>
-             </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </item>
-         <item>
-          <layout class="QVBoxLayout" name="b4Layout">
-           <item>
-            <widget class="QSlider" name="band4Slider">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="minimum">
-              <number>-20</number>
-             </property>
-             <property name="maximum">
-              <number>20</number>
-             </property>
-             <property name="value">
-              <number>0</number>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="b4Label">
-             <property name="text">
-              <string>8kHz</string>
-             </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </item>
+          <item>
+           <layout class="QVBoxLayout" name="b1Layout">
+            <item>
+             <widget class="QSlider" name="band1Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band1Label">
+              <property name="text">
+               <string>31.5Hz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b2Layout">
+            <item>
+             <widget class="QSlider" name="band2Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band2Label">
+              <property name="text">
+               <string>63Hz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b3Layout">
+            <item>
+             <widget class="QSlider" name="band3Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band3Label">
+              <property name="text">
+               <string>125Hz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b4Layout">
+            <item>
+             <widget class="QSlider" name="band4Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band4Label">
+              <property name="text">
+               <string>250Hz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b5Layout">
+            <item>
+             <widget class="QSlider" name="band5Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band5Label">
+              <property name="text">
+               <string>500Hz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b6Layout">
+            <item>
+             <widget class="QSlider" name="band6Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band6Label">
+              <property name="text">
+               <string>1kHz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b7Layout">
+            <item>
+             <widget class="QSlider" name="band7Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band7Label">
+              <property name="text">
+               <string>2kHz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b8Layout">
+            <item>
+             <widget class="QSlider" name="band8Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band8Label">
+              <property name="text">
+               <string>4kHz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b9Layout">
+            <item>
+             <widget class="QSlider" name="band9Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band9Label">
+              <property name="text">
+               <string>8kHz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QVBoxLayout" name="b10Layout">
+            <item>
+             <widget class="QSlider" name="band10Slider">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="minimum">
+               <number>-20</number>
+              </property>
+              <property name="maximum">
+               <number>20</number>
+              </property>
+              <property name="value">
+               <number>0</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="band10Label">
+              <property name="text">
+               <string>16kHz</string>
+              </property>
+              <property name="alignment">
+               <set>Qt::AlignCenter</set>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
         </layout>
        </item>
       </layout>
@@ -259,65 +531,102 @@
     <item>
      <widget class="QGroupBox" name="fxGroupBox">
       <property name="title">
-       <string>Time Effects (Echo / Reverb)</string>
+       <string>Time Effects (Rebound / Echo)</string>
       </property>
       <layout class="QFormLayout" name="fxLayout">
        <item row="0" column="0">
-        <widget class="QLabel" name="delayLabel">
+        <widget class="QLabel" name="fxModeLabel">
          <property name="text">
-          <string>Delay (ms):</string>
+          <string>Mode:</string>
          </property>
         </widget>
        </item>
        <item row="0" column="1">
-        <widget class="QSlider" name="delaySlider">
-         <property name="orientation">
-          <enum>Qt::Horizontal</enum>
-         </property>
-         <property name="minimum">
-          <number>10</number>
-         </property>
-         <property name="maximum">
-          <number>1000</number>
-         </property>
-         <property name="value">
-          <number>250</number>
-         </property>
+        <widget class="QComboBox" name="fxModeComboBox">
+         <item>
+          <property name="text">
+           <string>Rebote (FIR)</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>Eco (IIR)</string>
+          </property>
+         </item>
         </widget>
        </item>
        <item row="1" column="0">
-        <widget class="QLabel" name="alphaLabel">
+        <widget class="QLabel" name="delayLabel">
          <property name="text">
-          <string>Feedback (Alpha):</string>
+          <string>Delay:</string>
          </property>
         </widget>
        </item>
        <item row="1" column="1">
-        <widget class="QSlider" name="alphaSlider">
-         <property name="orientation">
-          <enum>Qt::Horizontal</enum>
-         </property>
-         <property name="minimum">
-          <number>0</number>
-         </property>
-         <property name="maximum">
-          <number>100</number>
-         </property>
-         <property name="value">
-          <number>50</number>
+        <layout class="QHBoxLayout" name="delayControlLayout">
+         <item>
+          <widget class="QSlider" name="delaySlider">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="delayValueLabel">
+           <property name="minimumSize">
+            <size>
+             <width>75</width>
+             <height>0</height>
+            </size>
+           </property>
+           <property name="text">
+            <string/>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="alphaLabel">
+         <property name="text">
+          <string>Delayed copy gain (Alpha):</string>
          </property>
         </widget>
        </item>
-      <item row="2" column="0" colspan="2">
-       <widget class="QCheckBox" name="fxBypassCheckBox">
-        <property name="text">
-         <string>Enable Delay / Reverb</string>
-        </property>
-        <property name="checked">
-         <bool>false</bool>
-        </property>
-       </widget>
-      </item>
+       <item row="2" column="1">
+        <layout class="QHBoxLayout" name="alphaControlLayout">
+         <item>
+          <widget class="QSlider" name="alphaSlider">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="alphaValueLabel">
+           <property name="minimumSize">
+            <size>
+             <width>75</width>
+             <height>0</height>
+            </size>
+           </property>
+           <property name="text">
+            <string/>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item row="3" column="0" colspan="2">
+        <widget class="QCheckBox" name="fxBypassCheckBox">
+         <property name="text">
+          <string>Enable Delay</string>
+         </property>
+         <property name="checked">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
       </layout>
      </widget>
     </item>
@@ -353,6 +662,76 @@
           <string>-- Hz</string>
          </property>
         </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="pitchNoteLabel">
+         <property name="text">
+          <string>Note: -- | Cents: --</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="synthGroupBox">
+      <property name="title">
+       <string>Tone Synthesizer</string>
+      </property>
+      <layout class="QVBoxLayout" name="synthLayout">
+       <item>
+        <widget class="QCheckBox" name="synthEnabledCheckBox">
+         <property name="text">
+          <string>Enable Tone Synthesizer</string>
+         </property>
+         <property name="checked">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="synthMixLayout">
+         <item>
+          <widget class="QLabel" name="synthOriginalLabel">
+           <property name="text">
+            <string>Original</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="synthMixSlider">
+           <property name="minimum">
+            <number>0</number>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+           <property name="singleStep">
+            <number>1</number>
+           </property>
+           <property name="value">
+            <number>50</number>
+           </property>
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="synthToneLabel">
+           <property name="text">
+            <string>Tone</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="synthMixValueLabel">
+           <property name="text">
+            <string/>
+           </property>
+          </widget>
+         </item>
+        </layout>
        </item>
       </layout>
      </widget>

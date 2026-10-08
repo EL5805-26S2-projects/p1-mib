@@ -1,8 +1,19 @@
 # EL5805 — Procesamiento Digital de Señales
+
 ## Proyecto 1: Laboratorio de Audio en Tiempo Real
 
 Escuela de Ingeniería Electrónica · Instituto Tecnológico de Costa Rica  
 Prof. Pablo Alvarado · v0.3.0
+
+---
+
+### Integrantes
+
+| Nombre | Carné |
+|--------|-------|
+|    Jose Bernardo Barquero Bonilla    |    2023150476   |
+|    Mariano Mora  Leon  |    2023066684   |
+|    Isaac Vanderlucht Lopez |  |
 
 ---
 

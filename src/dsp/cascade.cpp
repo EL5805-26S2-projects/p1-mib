@@ -40,43 +40,127 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación de la cascada de filtros: encadenamiento de secciones biquad
+ * mediante buffers alternos y procesamiento de bloques en float y Q1.15.
+ *
+ * Generado por: Agentic de OpenCode; ChatGPT 6.1 Astra Light (especialización Q15)
+ * Guiado por: Mariano Mora; Jose Barquero (especialización Q15)
+ * Razón guía: Apoyo en la generación de código y en la verificación de la carga de
+ * matrices SOS, el orden de las secciones y la conservación del estado entre bloques.
+ * Para Q15, asistencia en la adaptación y revisión del encadenamiento de biquads en
+ * punto fijo. Los buffers se reservan durante la preparación y los bloques que superan
+ * su capacidad se procesan sobre la salida, sin reservar memoria en process().
+ */
+
 #include "dsp/cascade.h"
 
+#include <algorithm>
+#include <cassert>
 #include <cstring>
 #include <stdexcept>
 
 namespace dsp {
 
+namespace {
+
+constexpr std::size_t SOS_ROW_SIZE = 6;  // [b0, b1, b2, a0, a1, a2]
+
+// Block-by-SOS chain: the whole block runs through section 0 first, then
+// section 1, and so on, so each intermediate result stays hot in L1 cache.
+// Section 0 reads `in`; the last section writes `out`; sections in between
+// alternate between ping (scratch_a) and pong (scratch_b).  `scratch_a` may
+// alias `out` (scratchless fallback): every biquad section supports
+// in-place operation, so no allocation is ever needed in the hot path.
+template <SampleConcept SampleType>
+void run_sections(std::vector<dsp::biquad<SampleType>>& sections,
+                  std::span<const SampleType> in, std::span<SampleType> ping,
+                  std::span<SampleType> pong, std::span<SampleType> out) {
+  const std::size_t stages = sections.size();
+  if (stages == 1) {
+    sections[0].process(in, out);
+    return;
+  }
+
+  sections[0].process(in, ping);
+  std::span<SampleType> read = ping;
+  std::span<SampleType> write = pong;
+  for (std::size_t index = 1; index + 1 < stages; ++index) {
+    sections[index].process(
+        std::span<const SampleType>(read.data(), read.size()), write);
+    std::swap(read, write);
+  }
+  sections[stages - 1].process(
+      std::span<const SampleType>(read.data(), read.size()), out);
+}
+
+}  // namespace
+
 template <SampleConcept SampleType>
 void cascade<SampleType>::prepare(std::size_t sample_rate,
-                                  [[maybe_unused]] std::size_t max_block_size) {
+                                  std::size_t max_block_size) {
   sample_rate_ = sample_rate;
+  if (ping_.size() < max_block_size) {
+    ping_.resize(max_block_size);
+  }
+  if (pong_.size() < max_block_size) {
+    pong_.resize(max_block_size);
+  }
   reset();
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::reset() {
-  // Reset filter states.
+  for (auto& section : sections_) {
+    section.reset();
+  }
+  std::fill(ping_.begin(), ping_.end(), static_cast<SampleType>(0));
+  std::fill(pong_.begin(), pong_.end(), static_cast<SampleType>(0));
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::set_coefficients(
     std::span<const SampleType> sos_matrix) {
-  constexpr std::size_t SOS_ROW_SIZE = 6;
-
   if (sos_matrix.size() % SOS_ROW_SIZE != 0) {
     throw std::invalid_argument(
         "Flat SOS matrix size must be a multiple of 6.");
   }
 
-  num_stages_ = sos_matrix.size() / SOS_ROW_SIZE;
+  const std::size_t stages = sos_matrix.size() / SOS_ROW_SIZE;
+  sections_.resize(stages);
+  for (std::size_t index = 0; index < stages; ++index) {
+    sections_[index].set_coefficients(
+        sos_matrix.subspan(index * SOS_ROW_SIZE, SOS_ROW_SIZE));
+  }
+  num_stages_ = stages;
+  reset();
 }
 
 template <SampleConcept SampleType>
 void cascade<SampleType>::process(std::span<const SampleType> in,
                                   std::span<SampleType> out) {
-  // To be implemented: fallback passthrough.
-  std::memcpy(out.data(), in.data(), in.size_bytes());
+  assert(in.size() == out.size());
+  const std::size_t sample_count = in.size();
+  if (sample_count == 0) {
+    return;
+  }
+
+  if (sections_.empty()) {
+    if (in.data() != out.data()) {
+      std::memcpy(out.data(), in.data(), in.size_bytes());
+    }
+    return;
+  }
+
+  if (sample_count <= ping_.size()) {
+    run_sections(sections_, in,
+                 std::span<SampleType>(ping_.data(), sample_count),
+                 std::span<SampleType>(pong_.data(), sample_count), out);
+    return;
+  }
+
+  // Scratchless fallback for a block larger than the configured maximum:
+  // each section runs in place, so no temporary buffer is required.
+  run_sections(sections_, in, out, out, out);
 }
 
 // ---------------------------------------------------------------------------

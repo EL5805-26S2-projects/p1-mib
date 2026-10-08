@@ -44,10 +44,14 @@
 
 #include <QApplication>
 #include <QFileDialog>
-#include <QLabel>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QStatusBar>
 #include <QString>
+#include <QSignalBlocker>
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <iostream>
 #include <utility>
 
@@ -57,24 +61,75 @@
 // The slider step is 1 dB.
 static constexpr float VOLUME_SLIDER_SCALE = 1.0f;
 
-MainWindow::MainWindow(std::string_view backend_name,
-                       std::size_t sample_rate,
+namespace {
+
+constexpr double REFERENCE_NOTE_HZ = 440.0;
+constexpr int REFERENCE_NOTE_NUMBER = 69;
+constexpr int NOTES_PER_OCTAVE = 12;
+constexpr double CENTS_PER_OCTAVE = 1200.0;
+
+constexpr int ALPHA_SLIDER_SCALE = 100;
+constexpr int INITIAL_DELAY_MS = 250;
+constexpr int INITIAL_ALPHA_PERCENT = 50;
+constexpr int REBOUND_MODE_INDEX = 0;
+constexpr int ECHO_MODE_INDEX = 1;
+
+constexpr std::array<const char*, NOTES_PER_OCTAVE> NOTE_NAMES{
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+QString format_pitch_note(float frequency) {
+  const double note_position =
+      REFERENCE_NOTE_NUMBER +
+      NOTES_PER_OCTAVE *
+          std::log2(static_cast<double>(frequency) / REFERENCE_NOTE_HZ);
+
+  const int nearest_note = static_cast<int>(std::round(note_position));
+  const int note_index =
+      ((nearest_note % NOTES_PER_OCTAVE) + NOTES_PER_OCTAVE) % NOTES_PER_OCTAVE;
+  const int octave = (nearest_note - note_index) / NOTES_PER_OCTAVE - 1;
+
+  const double note_frequency =
+      REFERENCE_NOTE_HZ *
+      std::exp2(static_cast<double>(nearest_note - REFERENCE_NOTE_NUMBER) /
+                NOTES_PER_OCTAVE);
+
+  const double cents =
+      CENTS_PER_OCTAVE *
+      std::log2(static_cast<double>(frequency) / note_frequency);
+
+  const double rounded_cents = std::round(cents * 10.0) / 10.0;
+  const QString sign =
+      rounded_cents < 0.0 ? QStringLiteral("-") : QStringLiteral("+");
+
+  return QStringLiteral("%1%2 | %3%4 cents")
+      .arg(QString::fromLatin1(NOTE_NAMES[note_index]))
+      .arg(octave)
+      .arg(sign)
+      .arg(std::abs(rounded_cents), 0, 'f', 1);
+}
+
+}  // namespace
+
+MainWindow::MainWindow(std::string_view backend_name, std::size_t sample_rate,
                        std::size_t block_size,
                        std::shared_ptr<dsp::routed_audio_source<float>> source,
+                       std::shared_ptr<dsp::hum_filter<float>> hum,
                        std::shared_ptr<dsp::equalizer<float>> eq,
                        std::shared_ptr<dsp::volume<float>> volume,
                        std::shared_ptr<dsp::delay_line<float>> fx,
                        std::shared_ptr<dsp::pitch_detector<float>> pitch,
+                       std::shared_ptr<dsp::tone_synth<float>> synth,
                        std::shared_ptr<dsp::audio_probe<float>> probe,
-		       std::function<bool()> is_alive,
-                       QWidget* parent)
+                       std::function<bool()> is_alive, QWidget* parent)
     : QMainWindow(parent),
       ui(std::make_unique<Ui::MainWindow>()),
       source_(std::move(source)),
+      hum_(std::move(hum)),
       eq_(std::move(eq)),
       volume_(std::move(volume)),
       fx_(std::move(fx)),
       pitch_(std::move(pitch)),
+      synth_(std::move(synth)),
       probe_(std::move(probe)),
       is_alive_(std::move(is_alive)) {
   ui->setupUi(this);
@@ -88,17 +143,34 @@ MainWindow::MainWindow(std::string_view backend_name,
   // initialisers in the DSP headers are only a fallback for code that
   // constructs a stage without a GUI (the unit tests, for example).
   //
-  // Only volume ships enabled — every other stage is an unimplemented stub.
+  // Initialize processor controls from the widget startup values.
   if (eq_)
     eq_->set_enabled(ui->eqBypassCheckBox->isChecked());
   if (volume_)
     volume_->set_enabled(ui->volumeCheckBox->isChecked());
-  if (fx_)
-    fx_->set_enabled(ui->fxBypassCheckBox->isChecked());
   if (pitch_)
     pitch_->set_enabled(ui->pitchBypassCheckBox->isChecked());
 
   on_volumeSlider_valueChanged(ui->volumeSlider->value());
+
+  // The equalizer sliders are auto-connected, but Qt does not emit
+  // valueChanged() during setupUi(), so their startup positions never reach
+  // the stage on their own.  Push them explicitly: this keeps the .ui file
+  // the single source of truth, exactly as for the volume slider above.
+  apply_band_gain(0, ui->band1Slider->value());
+  apply_band_gain(1, ui->band2Slider->value());
+  apply_band_gain(2, ui->band3Slider->value());
+  apply_band_gain(3, ui->band4Slider->value());
+  apply_band_gain(4, ui->band5Slider->value());
+  apply_band_gain(5, ui->band6Slider->value());
+  apply_band_gain(6, ui->band7Slider->value());
+  apply_band_gain(7, ui->band8Slider->value());
+  apply_band_gain(8, ui->band9Slider->value());
+  apply_band_gain(9, ui->band10Slider->value());
+
+  initialize_synth_controls();
+  initialize_hum_controls();
+  initialize_delay_controls();
 
   // Watch filePathEdit for Return/Enter so the key modifiers can be read;
   // see eventFilter().
@@ -112,13 +184,13 @@ MainWindow::MainWindow(std::string_view backend_name,
   // addPermanentWidget places the label on the far right, safe from
   // being overwritten by transient showMessage() calls.
   auto* status_label = new QLabel(this);
-  status_label->setText(QString("%1 | %2 Hz | %3 frames")
-                            .arg(QString::fromUtf8(backend_name.data(),
-                                                   backend_name.size()))
-                            .arg(sample_rate)
-                            .arg(block_size));
+  status_label->setText(
+      QString("%1 | %2 Hz | %3 frames")
+          .arg(QString::fromUtf8(backend_name.data(), backend_name.size()))
+          .arg(sample_rate)
+          .arg(block_size));
   statusBar()->addPermanentWidget(status_label);
-  
+
   // Single timer at ~10 Hz drives every periodic display refresh — fast
   // enough for visual feedback, slow enough not to load the GUI thread.
   connect(&gui_timer_, &QTimer::timeout, this,
@@ -126,7 +198,7 @@ MainWindow::MainWindow(std::string_view backend_name,
   connect(&gui_timer_, &QTimer::timeout, this,
           &MainWindow::update_current_file_display);
   connect(&gui_timer_, &QTimer::timeout, this,
-          &MainWindow::check_backend_alive);  
+          &MainWindow::check_backend_alive);
   gui_timer_.start(100);
 }
 
@@ -189,28 +261,53 @@ void MainWindow::on_eqBypassCheckBox_toggled(bool checked) {
   }
 }
 
-void MainWindow::on_band1Slider_valueChanged(int value) {
+void MainWindow::apply_band_gain(std::size_t band, int value) {
   if (eq_) {
-    eq_->set_band_gain_db(0, static_cast<float>(value));
+    // The slider range (-20..+20 dB) already matches the stage's accepted
+    // range; set_band_gain_db() clamps regardless, so this conversion cannot
+    // push a band outside its limit.
+    eq_->set_band_gain_db(band, static_cast<float>(value));
   }
+}
+
+void MainWindow::on_band1Slider_valueChanged(int value) {
+  apply_band_gain(0, value);
 }
 
 void MainWindow::on_band2Slider_valueChanged(int value) {
-  if (eq_) {
-    eq_->set_band_gain_db(1, static_cast<float>(value));
-  }
+  apply_band_gain(1, value);
 }
 
 void MainWindow::on_band3Slider_valueChanged(int value) {
-  if (eq_) {
-    eq_->set_band_gain_db(2, static_cast<float>(value));
-  }
+  apply_band_gain(2, value);
 }
 
 void MainWindow::on_band4Slider_valueChanged(int value) {
-  if (eq_) {
-    eq_->set_band_gain_db(3, static_cast<float>(value));
-  }
+  apply_band_gain(3, value);
+}
+
+void MainWindow::on_band5Slider_valueChanged(int value) {
+  apply_band_gain(4, value);
+}
+
+void MainWindow::on_band6Slider_valueChanged(int value) {
+  apply_band_gain(5, value);
+}
+
+void MainWindow::on_band7Slider_valueChanged(int value) {
+  apply_band_gain(6, value);
+}
+
+void MainWindow::on_band8Slider_valueChanged(int value) {
+  apply_band_gain(7, value);
+}
+
+void MainWindow::on_band9Slider_valueChanged(int value) {
+  apply_band_gain(8, value);
+}
+
+void MainWindow::on_band10Slider_valueChanged(int value) {
+  apply_band_gain(9, value);
 }
 
 // ---------------------------------------------------------------------------
@@ -240,8 +337,33 @@ void MainWindow::on_volumeSlider_valueChanged(int value) {
 }
 
 // ---------------------------------------------------------------------------
-// Delay / reverb slots
+// Delay controls
 // ---------------------------------------------------------------------------
+
+void MainWindow::initialize_delay_controls() {
+  {
+    const QSignalBlocker delay_blocker(ui->delaySlider);
+    const QSignalBlocker alpha_blocker(ui->alphaSlider);
+    const QSignalBlocker mode_blocker(ui->fxModeComboBox);
+
+    ui->delaySlider->setRange(
+        static_cast<int>(dsp::DELAY_MIN_MS),
+        static_cast<int>(dsp::DELAY_MAX_MS));
+    ui->delaySlider->setValue(INITIAL_DELAY_MS);
+
+    ui->alphaSlider->setRange(
+        static_cast<int>(std::lround(dsp::DELAY_ALPHA_MIN * ALPHA_SLIDER_SCALE)),
+        static_cast<int>(std::lround(dsp::DELAY_ALPHA_MAX * ALPHA_SLIDER_SCALE)));
+    ui->alphaSlider->setValue(INITIAL_ALPHA_PERCENT);
+
+    ui->fxModeComboBox->setCurrentIndex(REBOUND_MODE_INDEX);
+  }
+
+  on_fxModeComboBox_currentIndexChanged(ui->fxModeComboBox->currentIndex());
+  on_delaySlider_valueChanged(ui->delaySlider->value());
+  on_alphaSlider_valueChanged(ui->alphaSlider->value());
+  on_fxBypassCheckBox_toggled(ui->fxBypassCheckBox->isChecked());
+}
 
 void MainWindow::on_fxBypassCheckBox_toggled(bool checked) {
   if (fx_) {
@@ -249,17 +371,36 @@ void MainWindow::on_fxBypassCheckBox_toggled(bool checked) {
   }
 }
 
+void MainWindow::on_fxModeComboBox_currentIndexChanged(int index) {
+  if (index != REBOUND_MODE_INDEX && index != ECHO_MODE_INDEX) {
+    return;
+  }
+
+  const bool echo = index == ECHO_MODE_INDEX;
+
+  if (fx_) {
+    fx_->set_mode(echo ? dsp::delay_mode::echo : dsp::delay_mode::rebound);
+  }
+
+  ui->alphaLabel->setText( echo ? tr("Feedback (Alpha):") : tr("Delayed copy gain (Alpha):"));
+}
+
 void MainWindow::on_delaySlider_valueChanged(int value) {
   if (fx_) {
     fx_->set_delay_ms(static_cast<float>(value));
   }
+
+  ui->delayValueLabel->setText(tr("%1 ms").arg(value));
 }
 
 void MainWindow::on_alphaSlider_valueChanged(int value) {
+  const float alpha = static_cast<float>(value) / ALPHA_SLIDER_SCALE;
+
   if (fx_) {
-    // Alpha slider range: [0, 100] maps to [0.0, 0.99].
-    fx_->set_alpha(static_cast<float>(value) / 100.0f);
+    fx_->set_alpha(alpha);
   }
+
+  ui->alphaValueLabel->setText(QString::number(alpha, 'f', 2));
 }
 
 // ---------------------------------------------------------------------------
@@ -270,6 +411,71 @@ void MainWindow::on_pitchBypassCheckBox_toggled(bool checked) {
   if (pitch_) {
     pitch_->set_enabled(checked);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Tone synthesizer slots
+// ---------------------------------------------------------------------------
+
+void MainWindow::initialize_synth_controls() {
+  on_synthMixSlider_valueChanged(ui->synthMixSlider->value());
+  on_synthEnabledCheckBox_toggled(ui->synthEnabledCheckBox->isChecked());
+}
+
+void MainWindow::on_synthEnabledCheckBox_toggled(bool checked) {
+  if (synth_) {
+    synth_->set_enabled(checked);
+  }
+}
+
+void MainWindow::on_synthMixSlider_valueChanged(int value) {
+  const float mix = static_cast<float>(value) /
+                    static_cast<float>(ui->synthMixSlider->maximum());
+
+  if (synth_) {
+    synth_->set_mix(mix);
+  }
+
+  ui->synthMixValueLabel->setText(tr("%1% tone").arg(value));
+}
+
+// ---------------------------------------------------------------------------
+// Mains hum removal: 50/60 Hz fundamental and its first five harmonics
+// ---------------------------------------------------------------------------
+
+void MainWindow::initialize_hum_controls() {
+  on_humEnabledCheckBox_toggled(ui->humEnabledCheckBox->isChecked());
+  on_humFreqComboBox_currentIndexChanged(ui->humFreqComboBox->currentIndex());
+  on_humBandwidthSlider_valueChanged(ui->humBandwidthSlider->value());
+}
+
+void MainWindow::on_humEnabledCheckBox_toggled(bool checked) {
+  if (hum_) {
+    hum_->set_enabled(checked);
+  }
+}
+
+void MainWindow::on_humFreqComboBox_currentIndexChanged(int index) {
+  if (!hum_) {
+    return;
+  }
+
+  // Index 0 = 50 Hz, index 1 = 60 Hz; el orden queda fijado por el .ui.
+  const float frequency = index == 0 ? dsp::HUM_FILTER_HZ_50
+                                     : dsp::HUM_FILTER_HZ_60;
+  hum_->set_target_frequency(frequency);
+}
+
+void MainWindow::on_humBandwidthSlider_valueChanged(int value) {
+  const float width =
+      std::clamp(static_cast<float>(value), dsp::HUM_FILTER_MIN_BANDWIDTH_HZ,
+                 dsp::HUM_FILTER_MAX_BANDWIDTH_HZ);
+
+  if (hum_) {
+    hum_->set_bandwidth_hz(width);
+  }
+
+  ui->humBandwidthValueLabel->setText(tr("%1 Hz").arg(value));
 }
 
 // ---------------------------------------------------------------------------
@@ -343,14 +549,18 @@ void MainWindow::update_current_file_display() {
 }
 
 void MainWindow::update_pitch_display() {
-  if (!pitch_)
+  const float frequency =
+      pitch_ ? pitch_->get_pitch_hz() : dsp::PITCH_NOT_DETECTED;
+
+  if (!std::isfinite(frequency) || frequency <= 0.0f) {
+    ui->pitchValueLabel->setText(QStringLiteral("-- Hz"));
+    ui->pitchNoteLabel->setText(QStringLiteral("Note: -- | Cents: --"));
     return;
-  const float f0 = pitch_->get_pitch_hz();
-  if (f0 > 0.0f) {
-    ui->pitchValueLabel->setText(QString::number(f0, 'f', 1) + " Hz");
-  } else {
-    ui->pitchValueLabel->setText("-- Hz");
   }
+
+  ui->pitchValueLabel->setText(QString::number(frequency, 'f', 1) +
+                               QStringLiteral(" Hz"));
+  ui->pitchNoteLabel->setText(format_pitch_note(frequency));
 }
 
 void MainWindow::check_backend_alive() {

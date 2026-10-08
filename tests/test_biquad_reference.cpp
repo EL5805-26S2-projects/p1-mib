@@ -107,8 +107,8 @@ namespace {
 static constexpr float kB0 = +3.916126660547368e-03f;
 static constexpr float kB1 = +7.832253321094737e-03f;
 static constexpr float kB2 = +3.916126660547368e-03f;
-static constexpr float kA1 = +1.815341082704568e+00f;
-static constexpr float kA2 = -8.310055893467575e-01f;
+static constexpr float kA1 = -1.815341082704568e+00f;
+static constexpr float kA2 = +8.310055893467575e-01f;
 
 // ---------------------------------------------------------------------------
 // Reference impulse response — 256 samples, double precision rounded to float
@@ -276,8 +276,10 @@ TEST(BiquadReference, NumericalDivergenceIndex) {
         kMinDivergenceSample,
         kMinDivergenceSample);
 
-    // Always print context about the crossing point regardless of pass/fail.
-    {
+    // Print context about the crossing point when there is one.  When no
+    // sample crosses the threshold, divergence_sample == kReferenceLen and
+    // indexing the arrays with it would read past their end.
+    if (divergence_sample < static_cast<int>(kReferenceLen)) {
         const double instant_err = std::fabs(
             static_cast<double>(output[divergence_sample]) - kReference[divergence_sample]);
         std::printf(
@@ -291,6 +293,13 @@ TEST(BiquadReference, NumericalDivergenceIndex) {
             instant_err,
             std::fabs(kReference[divergence_sample]),
             divergence_sample);
+    } else {
+        std::printf(
+            "  Accumulated |error| over all %lu samples: %.3e  "
+            "(threshold: %.1e) — no divergence within the reference.\n",
+            static_cast<unsigned long>(kReferenceLen),
+            acc,
+            kTolerance);
     }
 
     EXPECT_GT(divergence_sample, kMinDivergenceSample)

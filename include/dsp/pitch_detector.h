@@ -40,11 +40,22 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Etapa transparente de detección de tono: pasa el audio sin modificar mientras estima la
+ * frecuencia fundamental f0 y la publica en una variable atómica para la GUI.
+ *
+ * Generado por: ChatGPT 6.1 Astra Light
+ * Guiado por: Jose Barquero
+ * Razón guía: Al ser una etapa de análisis pasivo, la estimación se expone en un
+ * std::atomic que la GUI lee periódicamente sin bloquear el hilo de audio; los buffers de
+ * ventana se asignan únicamente en prepare() (fuera del camino caliente) y process()
+ * tiene costo acotado por muestra para respetar las restricciones de tiempo real.
+ */
+
 #ifndef PITCH_DETECTOR_H
 #define PITCH_DETECTOR_H
 
 #include <atomic>
-#include <cstring>
+#include <cstddef>
 #include <vector>
 
 #include "core/audio_processor.h"
@@ -89,7 +100,11 @@ class pitch_detector final : public audio_processor<SampleType> {
    * uses @c std::memory_order_acquire.
    */
   [[nodiscard]] float get_pitch_hz() const noexcept {
-    return 0.0f;
+    if (!is_enabled()) {
+      return PITCH_NOT_DETECTED;
+    }
+
+    return pitch_hz_.load(std::memory_order_acquire);
   }
 
   /**
@@ -111,13 +126,95 @@ class pitch_detector final : public audio_processor<SampleType> {
   void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
 
  private:
-  // TODO: Declare analysis window or state variables.
 
-  /// Bypass flag.
-  ///
-  /// Defaults to FALSE — process() performs no estimation until the
-  /// student implements autocorrelation or AMDF.  While disabled,
-  /// get_pitch_hz() returns PITCH_NOT_DETECTED.
+   /// Allow offline tests to inspect YIN intermediate results.
+  friend struct pitch_detector_test_access;
+
+  /// Initial analysis geometry: 2048 samples at 48 kHz.
+  static constexpr std::size_t REFERENCE_WINDOW_SIZE = 2048;
+  static constexpr double REFERENCE_SAMPLE_RATE = 48000.0;
+
+  /// Analyze after advancing one quarter of the window.
+  static constexpr std::size_t ANALYSIS_HOP_DIVISOR = 4;
+
+  /// Minimum mean square
+  static constexpr double MIN_SIGNAL_MEAN_SQUARE = 1.0e-6;
+
+  /// Maximum normalized difference accepted for a period candidate.
+  static constexpr float YIN_THRESHOLD = 0.1f;
+
+  /// Average over approximately one quarter of the shortest target period.
+  static constexpr double SMOOTHING_FREQUENCY_FACTOR = 4.0;
+
+  /// Reset circular-buffer positions without reallocating or clearing storage.
+  void reset_analysis_state() noexcept;
+
+  /// Store one sample and report whether an analysis window is ready.
+  [[nodiscard]] bool append_sample(float sample) noexcept;
+
+  /// Copy the circular history into chronological order.
+  void copy_analysis_window() noexcept;
+
+  /// Check whether the analysis window has sufficient signal level.
+  [[nodiscard]] bool has_signal() const noexcept;
+
+  /// Build a smoothed analysis copy using complete averaging groups.
+  void smooth_analysis_window() noexcept;
+
+  /// Compute squared differences using a fixed comparison length.
+  void compute_difference() noexcept;
+
+  /// Normalize differences using their cumulative mean.
+  void normalize_difference() noexcept;
+
+  /// Find the first acceptable local minimum, or return zero.
+  [[nodiscard]] std::size_t select_period() const noexcept;
+
+  /// Refine an integer period using neighboring raw differences.
+  [[nodiscard]] double refine_period(std::size_t period) const noexcept;
+
+  /// Convert an accepted period into a frequency, or return zero.
+  [[nodiscard]] float estimate_pitch() const noexcept;
+
+  /// Check signal presence and publish the analysis result.
+  void analyze_window() noexcept;
+
+  /// Integer period search limits, in samples.
+  std::size_t min_period_{0};
+  std::size_t max_period_{0};
+
+  /// Number of new samples between consecutive analyses.
+  std::size_t hop_size_{0};
+
+  /// Number of consecutive samples used by the analysis prefilter.
+  std::size_t smoothing_size_{1};
+
+  /// Position where the next incoming sample will be written.
+  std::size_t write_position_{0};
+
+  /// Number of valid samples stored, capped at the history size.
+  std::size_t samples_collected_{0};
+
+  /// New samples received since the previous analysis window.
+  std::size_t samples_since_analysis_{0};
+
+  /// Recent input samples; managed as a circular buffer in the next commit.
+  std::vector<float> history_;
+
+  /// Chronologically ordered samples for one analysis.
+  std::vector<float> analysis_window_;
+
+  /// Smoothed samples used only by the YIN difference calculation.
+  std::vector<float> smoothed_window_;
+
+  /// Raw squared differences and cumulative mean normalized differences.
+  std::vector<float> difference_;
+  std::vector<float> normalized_difference_;
+
+  /// Most recently published fundamental frequency.
+  std::atomic<float> pitch_hz_{PITCH_NOT_DETECTED};
+
+  /// Detection is disabled until explicitly enabled.
   std::atomic<bool> enabled_{false};
 };
 

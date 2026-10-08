@@ -40,6 +40,19 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+/* Implementación de la línea de retardo: historial circular y procesamiento en
+ * float de los modos rebote y eco, con parámetros de retardo y ganancia ajustables.
+ *
+ * Generado por: ChatGPT 6.1 Astra Light
+ * Guiado por: Jose Barquero
+ * Razón guía: Apoyo en la generación de código y en la verificación del funcionamiento
+ * del buffer circular, la conversión del retardo de milisegundos a muestras y la mezcla
+ * de la señal retardada. Se revisó el almacenamiento de la entrada en modo rebote y de
+ * la salida realimentada en modo eco, el reinicio del historial al cambiar de modo y
+ * la validación de parámetros finitos dentro de sus límites. El historial se reserva
+ * en la preparación; la especialización Q15 permanece como copia de la entrada.
+ */
+
 #ifndef DELAY_LINE_H
 #define DELAY_LINE_H
 
@@ -61,6 +74,12 @@ static constexpr float DELAY_ALPHA_MAX = 0.99f;
 
 /// Minimum feedback coefficient.
 static constexpr float DELAY_ALPHA_MIN = 0.0f;
+
+/// Selects the signal stored in the delay history.
+enum class delay_mode {
+  rebound,
+  echo
+};
 
 /**
  * @class delay_line
@@ -87,6 +106,15 @@ class delay_line final : public audio_processor<SampleType> {
   void set_alpha(float alpha);
 
   /**
+  * @brief Requests a processing mode. Thread-safe.
+  *
+  * The audio thread applies the request at a block boundary.
+  */
+  void set_mode(delay_mode mode) noexcept {
+    requested_mode_.store(mode, std::memory_order_relaxed);
+  }
+
+  /**
    * @brief Enables or disables the delay effect.  Thread-safe.
    *
    * @param enabled  @c true to apply delay; @c false for passthrough.
@@ -105,7 +133,24 @@ class delay_line final : public audio_processor<SampleType> {
   void on_prepare(std::size_t sample_rate, std::size_t max_block_size) override;
 
  private:
-  // TODO: Define buffer structures and tracking indices.
+  /// Converts the requested delay to a valid integer sample count.
+  [[nodiscard]] std::size_t delay_samples() const noexcept;
+
+  /// Applies a pending mode change and clears incompatible history.
+  void apply_requested_mode();
+
+  /// Input history, allocated only during preparation.
+  std::vector<SampleType> history_;
+
+  /// Position where the next input sample will be stored.
+  std::size_t write_index_{0};
+
+  /// Requested mode, written by the control thread.
+  std::atomic<delay_mode> requested_mode_{delay_mode::rebound};
+
+  /// Current mode, owned by the audio thread during processing.
+  delay_mode active_mode_{delay_mode::rebound};
+
   std::atomic<float> delay_ms_{250.0f};
   std::atomic<float> alpha_{0.5f};
   std::atomic<bool> enabled_{false};
