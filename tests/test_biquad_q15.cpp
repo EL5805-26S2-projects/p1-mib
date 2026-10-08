@@ -1,4 +1,3 @@
-// AI assistance: OpenAI ChatGPT — Q15 tests and independent reference.
 #include <gtest/gtest.h>
 
 #include <algorithm>
